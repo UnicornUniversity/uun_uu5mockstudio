@@ -143,14 +143,14 @@
   <div class="row"><button id="dlg-cancel" type="button">Cancel</button><button id="dlg-ok">OK</button></div></form></div>
 <div id="setup" hidden><div class="card" role="dialog" aria-labelledby="setup-title">
   <h2 id="setup-title"></h2><p id="setup-text"></p>
-  <ol id="setup-steps"></ol><ul id="setup-plugins" hidden></ul>
+  <ol id="setup-steps"></ol><ul id="setup-plugins" hidden></ul><div id="setup-cb" hidden></div>
   <pre id="setup-code" hidden></pre><pre id="setup-log" hidden></pre>
   <details id="setup-more" hidden><summary>Other sign-in options</summary>
     <label><input type="radio" name="setup-method" value="claudeai" checked> Claude subscription</label>
     <label><input type="radio" name="setup-method" value="console"> Anthropic Console (API billing)</label>
     <label><input type="radio" name="setup-method" value="sso"> Single sign-on (SSO)</label>
     <input id="setup-email" type="email" placeholder="E-mail to pre-fill (optional)" autocomplete="off" spellcheck="false"></details>
-  <div class="row"><a id="setup-link" href="#" hidden></a><span class="grow"></span><button id="setup-copy" type="button" hidden>Copy command</button><button id="setup-cancel" type="button" hidden>Cancel</button><button id="setup-updates" type="button" hidden>Check for plugin updates</button><button id="setup-recheck" type="button">Check again</button><button id="setup-close" type="button" hidden>Close</button><button id="setup-action" type="button"></button></div>
+  <div class="row"><a id="setup-link" href="#" hidden></a><span class="grow"></span><button id="setup-copy" type="button" hidden>Copy command</button><button id="setup-cancel" type="button" hidden>Cancel</button><button id="setup-codebase" type="button" hidden>Access to uuCodebase</button><button id="setup-updates" type="button" hidden>Check for plugin updates</button><button id="setup-recheck" type="button">Check again</button><button id="setup-close" type="button" hidden>Close</button><button id="setup-action" type="button"></button></div>
   <p id="setup-msg" class="mute"></p></div></div>
 <script type="module" src="renderer.js"></script>
 </body></html>

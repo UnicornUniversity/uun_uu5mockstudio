@@ -2896,7 +2896,7 @@ function maybeTour() {
   setTimeout(() => { if (!meta.tourSeen && !tour.isOpen() && $("setup").hidden) tour.open(); }, 700);
 }
 setup = createSetup({
-  api: window.studio, toast, isBusy: () => busy,
+  api: window.studio, toast, isBusy: () => busy, askConfirm,
   onStatus: (st) => {
     claudeReady = st.state === "ready";
     maybeTour();

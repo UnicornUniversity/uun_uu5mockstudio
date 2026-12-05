@@ -4,7 +4,7 @@
 | --- | --- |
 | macOS says the app "is damaged" or cannot be opened | The build is not notarized. Run once: `xattr -dr com.apple.quarantine "/Applications/uu5Mock Studio.app"`. |
 | The setup dialog says Claude Code is missing or you are not signed in | Use **Settings → AI providers → Claude Code & Plugins…**: it installs Claude Code and opens the sign-in. |
-| The plugins cannot be installed | They come from the uuCodebase marketplace over SSH: check that you have access to uuCodebase and that your SSH key works. |
+| The plugins cannot be installed | They come from the uuCodebase marketplace by git over SSH. The setup dialog shows **Access to uuCodebase** step by step (git, SSH key, server key, each repository) with what to do: **Create SSH key**, **Verify and trust** the server (checked against the official fingerprint), **Store in uuCodebase** (with your Plus4U sign-in). **Set up by hand** has the commands and links for doing it yourself. |
 | A screen stays blank | Ask Claude to check the screen (it reads the console and takes a screenshot itself). Usually a library did not load (no network, see **Settings → Offline use**) or the page has a script error. |
 | A screen does not render offline | Turn on **Offline Mode** only after **Warm Up CDN Cache** was done once with a network. |
 | The inspector says an item "is not an object written out in the JSX" | The list is built in code (a function or `.map`), so only the component itself can be edited. Ask in the chat, or rearrange the file. |

@@ -53,6 +53,8 @@ Screens load the uu5 libraries from the Plus4U CDN. The app caches them, so scre
 
 **Settings → AI providers → Claude Code & Plugins…** shows what is installed and signed in, and installs or repairs it. Newer plugins are checked from those dialogs; updates are offered, never applied silently.
 
+The plugins come from uuCodebase by git with your SSH key. When some are missing, the dialog (of Claude Code and of Codex) shows **Access to uuCodebase**; when all are there, the **Access to uuCodebase** button shows it. It checks git, an SSH key that ssh offers to uuCodebase without a prompt, the server key of uuCodebase and access to each repository, and for each step offers what to do: create an SSH key (ed25519, an optional passphrase of at least 12 characters given to ssh-agent and on macOS to the Keychain; the public part goes to the clipboard), verify the server against the official fingerprint and trust it, and store the key in uuCodebase with your Plus4U sign-in (uuCodebase keeps one key per user, so this replaces the one stored before). **Set up by hand** has the public key to copy, a link to uuCodebase, the commands and the guides.
+
 ## Updates of the app
 
 **Help → Check for Updates…** (and a check in the background after the start, at most every six hours) asks GitHub for the latest release. The update notices (app and plugins) sit in one place: under the header of the dashboard, and in a strip above the chat inside a project; messages such as “You are up to date” appear at the bottom of the window in both. A strip above the chat offers **Download**, **Notes** (the release notes) and **Later**. On macOS the **Download** button installs the new version itself (from 0.3.0 on) and restarts the app.

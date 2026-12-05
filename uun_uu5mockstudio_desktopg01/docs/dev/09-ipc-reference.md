@@ -12,6 +12,7 @@ The renderer calls `window.studio.<function>(…)` (`preload.cjs`), which does `
 | `claudeStatus` (`claude:status`) | `refresh?` → Claude Code and plugin status |
 | `claudeLogin` / `claudeInstall` / `claudeInstallerInfo` / `claudeCancel` / `claudeInstallPlugins` | the setup steps (`claude:*`); progress arrives as `claude:progress` |
 | `pluginsCheck` / `pluginsLater` / `pluginsUpdate` (`plugins:*`) | check updates (`force?`), postpone, update (`ids`) |
+| `codebaseCheck` / `codebaseTrust` / `codebaseKey` / `codebaseStoreKey` (`codebase:*`) | access to uuCodebase: the step-by-step state `{ ok, git, key, host, repos, links, platform, fingerprint }`; trust the server key (checked against the official fingerprint); create an SSH key (`{ passphrase? }`); store the public key in uuCodebase (`{ publicKey }`, Plus4U sign-in) |
 | `checkUpdates` / `installUpdate` / `selfInstallUpdate` / `updateLater` / `openUpdate` (`update:*`) | GitHub releases: check, open the installer, install by itself (macOS), postpone, open the page |
 | `tourDone` (`tour:done`) | the welcome tour was shown |
 | `helpDocs` (`help:docs`) | `[{ file, text }]`: the Markdown files of `docs/user` (from `app.getAppPath()`; packed by `files` in `electron-builder.config.cjs`) |

@@ -50,6 +50,7 @@ import { readLimits, forgetClaudeLimits } from "./limits.mjs";
 import { GUIDE_TEMPLATE, GUIDE_FILE, readGuide, writeGuide, saveSources, listSources, removeSource, brandCss, injectBrand, distillPrompt, checkScreen, fixPrompt, parseTokens, importManual, sourceDir, sourceKind } from "./brand.mjs";
 import { createDocFetcher, adoptStaging, STAGING, serverSpec } from "./docFetcher.mjs";
 import { createPlus4uAuth } from "./plus4uAuth.mjs";
+import { CODEBASE, gitInstallUrl, checkCodebaseAccess, trustCodebaseHost, generateCodebaseKey, storeCodebaseKey } from "./codebaseAccess.mjs";
 import { OIDC } from "./plus4uOidc.mjs";
 import { createSignInRelay } from "./signInRelay.mjs";
 import { createEbcClient } from "./ebcClient.mjs";
@@ -62,7 +63,7 @@ import { readTerritory, writeTerritory, presetsFor, customValues, parseAichatUrl
 import { setupUpdater } from "./updater.mjs";
 import { loadBml } from "./uuBml.mjs";
 import { checkGithub, isRepoUrl, DEFAULT_REPO } from "./githubUpdates.mjs";
-import { compareVersions } from "./prerequisites.mjs";
+import { compareVersions, loadPrerequisites, marketplaceGroups } from "./prerequisites.mjs";
 import { bundlePath, canSelfUpdate, downloadTo, digestHex, unpackAndCheck, startSwap } from "./selfUpdate.mjs";
 import { captureScreen, formatFromPath, IMAGE_FORMATS } from "./capture.mjs";
 import { buildEml, mailBody } from "./mailDraft.mjs";
@@ -1126,6 +1127,18 @@ app.whenReady().then(async () => {
     return { ...r, status: await getStatus({ refresh: true }) };
   }));
   ipcMain.handle("open:external", (_e, url) => /^https:\/\//.test(url) && shell.openExternal(url));
+  // Access to uuCodebase, where the plugin marketplaces are (git, the SSH key, the server key, each repository): the setup dialog checks it
+  // step by step and offers what to do (create a key, trust the server, store the key in uuCodebase with the Plus4U sign-in).
+  ipcMain.handle("codebase:check", guard(async () => {
+    const sources = marketplaceGroups(loadPrerequisites({ userDataDir: app.getPath("userData") })).map((g) => g.marketplace.source);
+    return { ...(await checkCodebaseAccess({ sources })), platform: process.platform, links: { home: CODEBASE.home, guide: CODEBASE.guide, keyGuide: CODEBASE.keyGuide, gitGuide: CODEBASE.gitGuide, gitInstall: gitInstallUrl() }, fingerprint: CODEBASE.fingerprint };
+  }));
+  /** Trusts the server of uuCodebase after checking its key against the official fingerprint. */
+  ipcMain.handle("codebase:trust", guard(() => trustCodebaseHost()));
+  /** Creates an SSH key for uuCodebase (ed25519, an optional passphrase loaded into ssh-agent); never overwrites one. */
+  ipcMain.handle("codebase:key", guard((_e, { passphrase } = {}) => generateCodebaseKey({ passphrase })));
+  /** Stores the public key in uuCodebase with the Plus4U sign-in (publicKey/store; it replaces the key stored before). */
+  ipcMain.handle("codebase:storeKey", guard((_e, { publicKey } = {}) => storeCodebaseKey({ publicKey, token: (base) => plus4u.tokenFor(base, { interactive: true }) })));
 
   const cdnStatus = async () => ({ offline, ...(await cdn.stats()) });
   ipcMain.handle("cdn:status", cdnStatus);

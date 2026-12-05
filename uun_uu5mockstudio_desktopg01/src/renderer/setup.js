@@ -1,3 +1,5 @@
+import { createCodebaseAccess } from "./codebaseAccess.js";
+
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null)); return n; };
 const STATE_MARK = { ok: "✓", disabled: "⚠", outdated: "⚠", missing: "✕" };
@@ -6,10 +8,23 @@ const STATE_MARK = { ok: "✓", disabled: "⚠", outdated: "⚠", missing: "✕"
  * First-run wizard and plugin updates: Claude Code (install) -> Sign in -> Plugins (install). Opens by itself when something is missing,
  * and any time from the Help menu to see the state. Plugin updates are only ever offered (strip under the chat header), never applied silently.
  */
-export function createSetup({ api, toast, isBusy, onStatus }) {
+export function createSetup({ api, toast, isBusy, onStatus, askConfirm }) {
   let status = null, manual = false, dismissed = false, working = false, poll = null, logLines = [], mode = "claude"; // the same dialog shows the state of Claude Code or of Codex
   const box = $("setup");
   const clearPoll = () => { clearInterval(poll); poll = null; };
+  // access to uuCodebase (git, SSH key, server key, repositories): shown by itself when plugins are missing, else on request
+  const cb = createCodebaseAccess({ api, toast, askConfirm: askConfirm ?? (async () => window.confirm("Store the key in uuCodebase?")) });
+  $("setup-cb").append(cb.el);
+  let showCb = false;
+  /** `want`: the section belongs in the dialog now; `can`: the button that asks for it makes sense (the agent is installed and signed in). */
+  function syncCb(want, can, agent) {
+    cb.setAgent(agent);
+    const on = want || (showCb && can);
+    $("setup-cb").hidden = !on;
+    $("setup-codebase").hidden = on || !can;
+    if (on && !cb.checked) cb.check();
+  }
+  const recheckCb = () => { if (!$("setup-cb").hidden) cb.check(); };
 
   const steps = (st) => {
     const claudeOk = st.state !== "missing", loginOk = claudeOk && st.state !== "loggedOut", pluginsOk = loginOk && st.state !== "pluginsMissing";
@@ -52,6 +67,7 @@ export function createSetup({ api, toast, isBusy, onStatus }) {
       title.textContent = "Claude Code is ready"; text.textContent = `Claude Code ${st.version} · ${st.email ?? "signed in"}. ${st.plugins?.some((p) => p.state !== "ok") ? "Some recommended plugins are missing." : "All plugins are installed."}`;
       action.hidden = st.plugins?.some((p) => p.state !== "ok") ? false : true; action.textContent = "Install plugins"; if (!working) say("");
     }
+    syncCb(active === "plugins" || (!active && st.plugins?.some((p) => p.state !== "ok")), !active || active === "plugins", "Claude Code");
     paintLog();
   }
 
@@ -97,12 +113,14 @@ export function createSetup({ api, toast, isBusy, onStatus }) {
       : !st.loggedIn ? "Sign in by running `codex login` in a terminal (or in the ChatGPT app), then check again. uu5Mock Studio never sees your password."
       : bad ? "The mockups are built with the uu5-mockup, uugds and uu5-development plugins. They are installed into Codex from the marketplace that the uuAiMarketplace extension keeps in sync; Codex does not update them by itself."
       : `Codex${st.version ? ` ${st.version}` : ""} · ${st.text || "signed in"}. All plugins are installed.`;
+    syncCb(Boolean(st.installed && bad), Boolean(st.installed), "Codex");
   }
   async function loadCodex() {
     codexState = await api.codexPluginsState().catch((e) => ({ status: { installed: false, loggedIn: false, text: String(e?.message ?? e) }, plugins: [] }));
     await renderCodex();
   }
   async function openCodex() {
+    if (mode !== "codex" || box.hidden) { showCb = false; cb.reset(); }
     mode = "codex"; manual = true; working = false; logLines = []; say("");
     box.hidden = false;
     await loadCodex();
@@ -121,6 +139,7 @@ export function createSetup({ api, toast, isBusy, onStatus }) {
     else if (r.failed?.length) say(`${r.failed[0].id.split("@")[0]}: ${r.failed[0].message}`, true);
     else toast("Plugins updated. Codex uses them from your next message.");
     await loadCodex();
+    recheckCb();
   }
 
   // ----- actions
@@ -144,8 +163,9 @@ export function createSetup({ api, toast, isBusy, onStatus }) {
     const r = await api.claudeInstallPlugins();
     working = false;
     if (r?.ok) { logLines = []; say("Plugins are installed. Claude uses them from your next message."); }
-    else { say(r?.error?.message ?? r?.error ?? "The installation failed.", true); if (r?.error?.kind === "ssh") logLines = ["Try this in a terminal to see the details:", "git ls-remote ssh://git@uucodebase.plus4u.net:9422/ec65742216410afe7eced8e5ede01102/uu-technical-products-mp.git"]; }
+    else say(r?.error?.kind === "ssh" ? `${r.error.message} See Access to uuCodebase below.` : r?.error?.message ?? r?.error ?? "The installation failed.", true);
     await check(true);
+    recheckCb();
   }
 
   $("setup-action").onclick = async () => {
@@ -159,6 +179,7 @@ export function createSetup({ api, toast, isBusy, onStatus }) {
   $("setup-close").onclick = () => { dismissed = true; manual = false; box.hidden = true; mode = "claude"; };
   $("setup-link").onclick = (e) => api.openExternal(e.currentTarget.dataset.href);
   $("setup-copy").onclick = async () => { try { await navigator.clipboard.writeText($("setup-copy").dataset.text ?? ""); toast("Command copied."); } catch { toast("Could not copy.", { err: true }); } };
+  $("setup-codebase").onclick = () => { showCb = true; if (mode === "codex") renderCodex(); else render(); };
   $("setup-updates").onclick = () => (mode === "codex" ? (working ? undefined : checkCodexUpdates()) : checkUpdates(true, { fromWizard: true }));
   box.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); $("setup-close").click(); } });
   api.onClaudeProgress((p) => {
@@ -192,5 +213,5 @@ export function createSetup({ api, toast, isBusy, onStatus }) {
   };
   $("us-later").onclick = async () => { await api.pluginsLater(updates); updates = []; paintStrip(); };
 
-  return { check, checkUpdates, open: () => { mode = "claude"; return check(true, { show: true }); }, openCodex, paintStrip, ready: () => status?.state === "ready" };
+  return { check, checkUpdates, open: () => { if (mode !== "claude" || box.hidden) { showCb = false; cb.reset(); } mode = "claude"; return check(true, { show: true }); }, openCodex, paintStrip, ready: () => status?.state === "ready" };
 }
