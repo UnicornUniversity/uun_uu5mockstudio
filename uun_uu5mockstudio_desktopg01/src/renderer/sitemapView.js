@@ -273,6 +273,18 @@ export function renderSitemap(sm, opts) {
   }
   const treewrap = el("div", { className: "sm-treewrap" }, el("ul", { className: "sm-tree" }, branch(sm.root, [])));
   const scroll = el("div", { className: "sm-scroll" }, treewrap);
+  // a name cut in its box (…) is shown whole in a tip at once on hover; the native tooltip of that node is held back meanwhile, so the two do not show together
+  let tip = null, tipNode = null;
+  const hideTip = () => { tip?.remove(); tip = null; document.querySelectorAll(".sm-tip").forEach((x) => x.remove()); /* a tip of a map drawn again */ if (tipNode?.dataset.smTitle != null) { tipNode.title = tipNode.dataset.smTitle; delete tipNode.dataset.smTitle; } tipNode = null; };
+  treewrap.addEventListener("mouseover", (e) => {
+    const b = e.target.closest?.(".sm-node"); if (b === tipNode) return; hideTip();
+    const t = b?.querySelector(".sm-title"); if (!t || t.scrollWidth <= t.clientWidth + 1 || document.body.classList.contains("sm-dragging")) return;
+    tipNode = b; b.dataset.smTitle = b.title; const extra = b.title && b.title !== t.textContent ? b.title : ""; b.title = "";
+    tip = el("div", { className: "sm-tip", role: "tooltip" }, el("span", { textContent: t.textContent }), extra ? el("small", { textContent: extra }) : null); document.body.append(tip);
+    const r = b.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = `${Math.max(6, Math.min(r.left, innerWidth - w - 6))}px`; tip.style.top = `${r.bottom + 6 + h > innerHeight - 6 ? r.top - h - 6 : r.bottom + 6}px`;
+  });
+  treewrap.addEventListener("mouseleave", hideTip); treewrap.addEventListener("pointerdown", hideTip); scroll.addEventListener("scroll", hideTip, { passive: true });
   scroll.onclick = (e) => { if (e.target === scroll || e.target.tagName === "UL" || e.target.tagName === "LI") { if (annotating && onAnnotateMap) annotateMap(); else onSelect?.(null, false); } }; // the empty map: nothing selected (in the Annotate mode: a note on the whole map)
 
   // ----- zoom of the map: ⌘ / Ctrl + wheel and the pinch of a trackpad (Chromium sends it as Ctrl + wheel) around the pointer,

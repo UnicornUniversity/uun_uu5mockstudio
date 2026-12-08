@@ -1288,10 +1288,12 @@ body[data-role="architect"] #dash-levels [data-level="web"],body[data-role="arch
 .sm-tree ul>li::before{content:"";position:absolute;left:-15px;top:50%;width:15px;border-top:1px solid var(--line)}
 .sm-tree ul>li::after{content:"";position:absolute;left:-15px;top:0;bottom:0;border-left:1px solid var(--line)}
 .sm-tree ul>li:first-child::after{top:50%}.sm-tree ul>li:last-child::after{bottom:50%}.sm-tree ul>li:only-child::after{display:none}
-.sm-node{display:flex;align-items:center;gap:6px;max-width:240px;font:inherit;font-size:13px;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--acc);border-radius:8px;padding:5px 10px;cursor:pointer;text-align:left;white-space:nowrap}
+.sm-node{display:flex;align-items:center;gap:6px;max-width:340px;font:inherit;font-size:13px;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--acc);border-radius:8px;padding:5px 10px;cursor:pointer;text-align:left;white-space:nowrap}
 .sm-node:hover{background:var(--code)}.sm-node.sel{outline:2px solid var(--acc);outline-offset:0}
 .sm-node.t-group{border-left-color:var(--mute);border-style:dashed;color:var(--mute)}
-.sm-title{overflow:hidden;text-overflow:ellipsis}
+.sm-title{overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* the whole name of a page whose name is cut in its box, shown at once on hover */
+.sm-tip{position:fixed;z-index:300;pointer-events:none;max-width:420px;padding:6px 10px;border-radius:8px;background:#18181b;color:#fff;font-size:12.5px;line-height:1.35;white-space:normal;box-shadow:0 8px 24px rgba(0,0,0,.28)}.sm-tip small{display:block;margin-top:2px;opacity:.72;font-size:11.5px}
 .sm-st{font-size:12px;flex:none}.sm-st.ok{color:#34c759}.sm-st.todo{color:var(--mute)}.sm-st.ext{color:var(--mute)}
 .sm-hint{font-size:12.5px;margin:.4em 0}
 .sm-edit{margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--code)}
@@ -1415,7 +1417,7 @@ body[data-glass] :is(#plansmenu,#mapmenu){background:var(--panel)!important;back
 .sm-node.t-section.ns:not(#a){border-color:var(--line)}.sm-node.ns .sm-kind{color:var(--mute);background:var(--code)}
 body[data-glass] #docview .sm-node.ns:not(#a){background:color-mix(in srgb,var(--panel) 45%,transparent)}
 .sm-f.sm-flag{flex-direction:row;align-items:center;gap:6px;cursor:pointer}.sm-f.sm-flag input{margin:0;padding:0;width:auto;border:0;background:none}.sm-f.sm-flag span{font-size:13px;color:var(--fg)}
-.sm-node.dragging{opacity:.4}.sm-ghost{position:fixed;z-index:200;pointer-events:none;max-width:240px;padding:5px 12px;border-radius:8px;background:var(--panel);border:1px solid var(--acc);box-shadow:0 8px 24px rgba(0,0,0,.25);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}body.sm-dragging{cursor:grabbing!important}body.sm-dragging *{cursor:grabbing!important}
+.sm-node.dragging{opacity:.4}.sm-ghost{position:fixed;z-index:200;pointer-events:none;max-width:340px;padding:5px 12px;border-radius:8px;background:var(--panel);border:1px solid var(--acc);box-shadow:0 8px 24px rgba(0,0,0,.25);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}body.sm-dragging{cursor:grabbing!important}body.sm-dragging *{cursor:grabbing!important}
 .sm-node.drop-inside{outline:2px solid var(--acc);outline-offset:1px;background:color-mix(in srgb,var(--acc) 10%,var(--panel))}
 .sm-node.drop-before{box-shadow:0 -3px 0 0 var(--acc)}.sm-node.drop-after{box-shadow:0 3px 0 0 var(--acc)}
 /* the view is the work area itself, not a card on it: no frame, no title bar of the sitemap (the toolbar says what is shown), no row of chips */
