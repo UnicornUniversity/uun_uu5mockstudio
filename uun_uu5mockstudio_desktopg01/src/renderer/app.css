@@ -1717,6 +1717,9 @@ body.docview-on #tabs>*{display:none} /* the tabs of the screens belong to the c
 :is(#inspector,#smside) .insp-head h3{font-size:14px;font-weight:600}
 :is(#inspector,#smside)>:not(.insp-head){margin-left:16px;margin-right:16px}
 #smside-body{padding:12px 0 16px}
+/* the panel of a page stays put: it never scrolls sideways; a long name of a file or a long placeholder is cut inside its field instead of widening the panel */
+#smside{overflow-x:hidden!important;overscroll-behavior-x:none}#smside>*,#smside-body *{min-width:0}
+#smside .sm-fields{grid-template-columns:minmax(0,1fr)}#smside .sm-f>:is(input,select,textarea,button,div){max-width:100%;box-sizing:border-box}#smside .sm-f select{width:100%;text-overflow:ellipsis}
 #insp-hint{font-size:12.5px;line-height:1.5;margin-top:12px!important;margin-bottom:12px!important}
 #insp-comp{padding-bottom:16px}
 #insp-comp>#insp-crumbs{margin-top:12px}

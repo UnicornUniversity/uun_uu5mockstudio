@@ -99,7 +99,8 @@ export function createPlanCards({ root, world, canvas, api, ctx }) {
 
   // the right side of the view: the editor and the comments of the selected page(s) (where the Edit mode has its panel on the canvas)
   const sideEl = () => document.getElementById("smside"), sideBody = () => document.getElementById("smside-body");
-  function sideHost(on) { const a = sideEl(); if (!a) return undefined; a.hidden = !on; return on ? sideBody() : undefined; }
+  function sideHost(on) { const a = sideEl(); if (!a) return undefined; a.hidden = !on;
+    if (!a.dataset.noSideScroll) { a.dataset.noSideScroll = "1"; a.addEventListener("scroll", () => { if (a.scrollLeft) a.scrollLeft = 0; }, { passive: true }); } /* a focused field or a sideways swipe never shifts the panel aside */ return on ? sideBody() : undefined; }
   // ---- the view: a plan or the sitemap shown INSTEAD of the canvas (the card fills the work area; the chat stays; tabs switch between Canvas, Sitemap and plans)
   let dv = null, viewCard = null;
   function ensureView() {
