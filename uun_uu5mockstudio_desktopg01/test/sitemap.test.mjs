@@ -415,3 +415,28 @@ test("reviseMessage direct: the map of the project is changed with the tools, no
   assert.doesNotMatch(msg, /uu5-sitemap/);
   assert.match(reviseMessage({ slug: "p", sm, body: "B", direct: true }), /answer with the whole plan/);
 });
+
+test("restricted access: the flag and for whom are kept, edited, copied and told to the agent", async () => {
+  const m = await import("../src/renderer/sitemap.js");
+  const sm = m.normalizeSitemap({ root: { title: "R", children: [{ id: "a", title: "A", access: "  Teachers   only " }, { id: "b", title: "B", restricted: true, children: [{ title: "C" }] }, { id: "l", title: "x", ref: "a" }] } });
+  assert.deepEqual([sm.root.children[0].restricted, sm.root.children[0].access], [true, "Teachers only"]); // for whom says it is restricted
+  assert.equal(sm.root.children[1].access, undefined);
+  let t = m.updateNode(sm, [2], { access: "Staff" }); // a link: its original changes
+  assert.equal(t.root.children[0].access, "Staff");
+  t = m.updateNode(t, [0], { restricted: false });
+  assert.equal(t.root.children[0].restricted, undefined); assert.equal(t.root.children[0].access, undefined);
+  assert.equal(m.detachRef(sm, [2]).sitemap.root.children[2].access, "Teachers only");
+  assert.match(m.sitemapOutline(sm), /A \[restricted access: Teachers only\]/);
+  const r = m.applyEdits(sm, [{ op: "add", title: "N", under: "R", access: "Admins" }, { op: "update", node: "b", restricted: false }]);
+  assert.equal(r.skipped.length, 0); assert.equal(r.sitemap.root.children.at(-1).access, "Admins"); assert.equal(r.sitemap.root.children[1].restricted, undefined);
+  assert.equal(m.searchNodes(sm, "teachers").hits.length, 1);
+  assert.ok(m.sitemapUu5String(sm).includes("RESTRICTED"));
+});
+
+test("restricted access: the exports say for whom", async () => {
+  const m = await import("../src/renderer/sitemap.js");
+  const sm = m.normalizeSitemap({ root: { title: "R", children: [{ title: "A", access: "jen vyučující" }, { title: "B", restricted: true }] } });
+  const u5 = m.sitemapUu5String(sm), svg = m.sitemapSvg(sm).svg;
+  assert.ok(u5.includes("RESTRICTED · jen vyučující")); assert.ok(u5.includes(">RESTRICTED<")); // B: no for whom, the badge alone
+  assert.ok(svg.includes(">jen vyučující</text>")); assert.ok(svg.includes("<title>Restricted access: jen vyučující</title>"));
+});

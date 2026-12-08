@@ -22,10 +22,10 @@ export function sitemapTools({ projectDir }) {
   };
   const where = { under: z.string().optional().describe("id of the node to put it inside (as its last child)"), before: z.string().optional().describe("id of the node to put it right before"), after: z.string().optional().describe("id of the node to put it right after") };
   return [
-    tool("sitemap_read", "The sitemap of this project (sitemap.json) as an outline with the id of every node {id: …}, its type, screen file, note and source; a link shows the page it stands for. Read it before sitemap_edit or sitemap_links: the ids are needed there.",
+    tool("sitemap_read", "The sitemap of this project (sitemap.json) as an outline with the id of every node {id: …}, its type, screen file, note, restricted access (and for whom) and source; a link shows the page it stands for. Read it before sitemap_edit or sitemap_links: the ids are needed there.",
       {},
       async () => { const m = await load(); return text(m ? sitemapOutline(m.sm, { ids: true, limit: 60000 }) : "This project has no sitemap."); }),
-    tool("sitemap_edit", "Change the structure of the sitemap of this project: add pages, groups, sheets, sections or external links, rename them or change their type, note or screen file, move them (with their sub-pages) to another place, and remove them. `ops` run in order; an `add` reports the id of the new node, and a later op of the same call may use it when you give the new node your own `id`. E.g. a new group with three pages moved into it: [{op:\"add\", title:\"Odborná praxe\", type:\"group\", id:\"praxe\", after:\"<id>\"}, {op:\"move\", node:\"<id>\", under:\"praxe\"}, …]. Use the ids from sitemap_read. Call it when the user asks to change the map, or when a plan that changes the map is built. Approved nodes are not renamed, retyped, moved or removed; removing a page never deletes its screen file. The result lists what was done and what was skipped and why. The app keeps the previous map: the user can take the change back on the sitemap.",
+    tool("sitemap_edit", "Change the structure of the sitemap of this project: add pages, groups, sheets, sections or external links, rename them or change their type, note, screen file or restricted access (for whom), move them (with their sub-pages) to another place, and remove them. `ops` run in order; an `add` reports the id of the new node, and a later op of the same call may use it when you give the new node your own `id`. E.g. a new group with three pages moved into it: [{op:\"add\", title:\"Odborná praxe\", type:\"group\", id:\"praxe\", after:\"<id>\"}, {op:\"move\", node:\"<id>\", under:\"praxe\"}, …]. Use the ids from sitemap_read. Call it when the user asks to change the map, or when a plan that changes the map is built. Approved nodes are not renamed, retyped, moved or removed; removing a page never deletes its screen file. The result lists what was done and what was skipped and why. The app keeps the previous map: the user can take the change back on the sitemap.",
       {
         ops: z.array(z.object({
           op: z.enum(["add", "update", "move", "remove"]),
@@ -34,6 +34,8 @@ export function sitemapTools({ projectDir }) {
           type: z.enum(["page", "sheet", "section", "group", "external"]).optional().describe("add / update; for add it defaults to what fits the place"),
           id: z.string().optional().describe("add: the id you want for the new node (made unique), to refer to it in later ops"),
           note: z.string().optional(), file: z.string().optional().describe("the screen file, kebab-name.html"), notSolved: z.boolean().optional(),
+          restricted: z.boolean().optional().describe("the content is behind authorization: only some users see it (the pages below it are behind it too); false makes it open to all"),
+          access: z.string().optional().describe("for whom the restricted content is, e.g. \"teachers only\" (sets restricted)"),
           ...where,
         })).min(1),
       },

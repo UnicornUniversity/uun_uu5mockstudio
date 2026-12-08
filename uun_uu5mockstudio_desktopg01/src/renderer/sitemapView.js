@@ -11,6 +11,7 @@ export const ZOOM_MIN = 0.3, ZOOM_MAX = 2;
 export const MAP_ID = "@map";
 const clampZoom = (z) => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Number(z) || 1));
 const same = (a, b) => Boolean(a && b) && a.length === b.length && a.every((x, i) => x === b[i]);
+const LOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 const IC = {
   inside: '<path d="M5 4v8a3 3 0 0 0 3 3h9M13 11l4 4-4 4"/>', after: '<path d="M12 4v9M7.5 8.5h9M5 20h14"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
@@ -153,6 +154,8 @@ export function renderSitemap(sm, opts) {
     }
     const apNodes = many ? many.map((p) => getNode(sm, p)) : [n], allAp = apNodes.every((x) => x.approved);
     menu.append(...(flaggable.length ? [] : [el("hr")]), item(`${allAp ? "✓ " : ""}Approved`, () => (many ? onBulk?.(updateNodes(sm, many, { approved: !allAp })) : onChange?.(updateNode(sm, path, { approved: !allAp }), path)), { on: allAp }));
+    const allRx = apNodes.every((x) => resolveNode(sm, x).restricted);
+    menu.append(item(`${allRx ? "✓ " : ""}Restricted access`, () => (many ? onBulk?.(updateNodes(sm, many, { restricted: !allRx })) : onChange?.(updateNode(sm, path, { restricted: !allRx }), path)), { on: allRx }));
     const inside = word(childType(sm, n)), after = portal && ["page", "sheet", "section"].includes(n.type) ? word(n.type) : "page";
     if (!many) menu.append(el("hr"), item(`Add ${inside} inside`, () => act(addChild(sm, path)), { disabled: Boolean(n.ref) }), item(`Add ${after} after`, () => act(addSibling(sm, path)), { disabled: isRoot }), item("Duplicate", () => act(duplicateNode(sm, path)), { disabled: isRoot || n.children.length > 0 || Boolean(n.ref) }),
       item("Also show under…", () => parentPicker(x, y, path), { disabled: isRoot }),
@@ -208,10 +211,17 @@ export function renderSitemap(sm, opts) {
     b.onclick = flip; b.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") flip(e); }; b.onpointerdown = (e) => e.stopPropagation(); b.ondblclick = (e) => e.stopPropagation();
     return b;
   };
-  const nodeEl = (n, path) => {
+  /** Restricted access: a lock on the page (its tooltip says for whom), a faint one on a page below a restricted one (it is behind it too). */
+  const lockMark = (o, under) => {
+    if (!o.restricted && !under) return null;
+    const t = o.restricted ? `Restricted access${o.access ? `: ${o.access}` : " (for whom is not said)"}` : `Behind restricted access: it is under ${under}`;
+    const s = el("span", { className: `sm-lock${o.restricted ? "" : " inh"}`, title: t, innerHTML: LOCK_SVG }); s.setAttribute("aria-label", t); return s;
+  };
+  const nodeEl = (n, path, under = "") => {
     const o = resolveNode(sm, n), link = Boolean(n.ref), pin = pinOf(n), shown = linkCount.get(n.id) ?? 0; // a link shows its original
-    const tip = link ? `${o.title}: the same page as ${pathTitles(sm, pathOfId(sm, n.ref) ?? [])}, shown here too` : o.note || o.title;
-    const b = el("button", { type: "button", className: `sm-node t-${o.type}${isOutside(o) ? " ns" : ""}${link ? " ref" : ""}${picked(path) ? " sel" : ""}${pin ? " has-pin" : ""}${o.approved ? " ap" : ""}${o.approved && opts.dimApproved ? " apdim" : ""}${hitClass(n)}`, title: annotating ? `Annotate ${o.title}` : tip }, pin ? el("span", { className: "sm-pin", textContent: String(pin), title: `Annotation #${pin} of your next message`, "aria-label": `Annotation ${pin}` }) : null, status(o), link ? el("span", { className: "sm-reficon", textContent: "↪", "aria-label": "Link to a page shown elsewhere" }) : null, el("span", { className: "sm-title", textContent: o.title }), ["page", "sheet", "section"].includes(o.type) && (portal || o.type === "sheet") ? el("span", { className: `sm-kind k-${o.type}`, textContent: typeShort(kind, o.type), "aria-label": `Type: ${typeShort(kind, o.type)}` }) : null, shown ? el("span", { className: "sm-shared", textContent: `×${shown + 1}`, title: `Shown at ${shown + 1} places of the map (here and ${shown} link${shown === 1 ? "" : "s"})` }) : null, approvalMark(o, path));
+    const lockTip = o.restricted ? `\nRestricted access${o.access ? `: ${o.access}` : ""}` : "";
+    const tip = (link ? `${o.title}: the same page as ${pathTitles(sm, pathOfId(sm, n.ref) ?? [])}, shown here too` : o.note || o.title) + lockTip;
+    const b = el("button", { type: "button", className: `sm-node t-${o.type}${isOutside(o) ? " ns" : ""}${link ? " ref" : ""}${picked(path) ? " sel" : ""}${pin ? " has-pin" : ""}${o.approved ? " ap" : ""}${o.approved && opts.dimApproved ? " apdim" : ""}${hitClass(n)}`, title: annotating ? `Annotate ${o.title}` : tip }, pin ? el("span", { className: "sm-pin", textContent: String(pin), title: `Annotation #${pin} of your next message`, "aria-label": `Annotation ${pin}` }) : null, status(o), link ? el("span", { className: "sm-reficon", textContent: "↪", "aria-label": "Link to a page shown elsewhere" }) : null, el("span", { className: "sm-title", textContent: o.title }), lockMark(o, under), ["page", "sheet", "section"].includes(o.type) && (portal || o.type === "sheet") ? el("span", { className: `sm-kind k-${o.type}`, textContent: typeShort(kind, o.type), "aria-label": `Type: ${typeShort(kind, o.type)}` }) : null, shown ? el("span", { className: "sm-shared", textContent: `×${shown + 1}`, title: `Shown at ${shown + 1} places of the map (here and ${shown} link${shown === 1 ? "" : "s"})` }) : null, approvalMark(o, path));
     if (n.children.length) {
       const folded = collapsed.has(n.id), tgl = el("span", { className: "sm-tgl", role: "button", tabIndex: 0, textContent: folded ? `▸ ${descendants(n)}` : "▾", title: folded ? `Show the ${descendants(n)} pages below` : "Fold the branch" });
       tgl.setAttribute("aria-label", folded ? `Unfold ${n.title}` : `Fold ${n.title}`); tgl.setAttribute("aria-expanded", String(!folded));
@@ -229,9 +239,9 @@ export function renderSitemap(sm, opts) {
     b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); nodeMenu(e.clientX, e.clientY, n, path); }; // right click: the quick actions
     return b;
   };
-  const branch = (n, path) => {
-    const li = el("li", {}, nodeEl(n, path));
-    if (n.children.length && !collapsed.has(n.id)) li.append(el("ul", {}, ...n.children.map((c, i) => branch(c, [...path, i]))));
+  const branch = (n, path, under = "") => { // `under`: the title of the nearest restricted page above
+    const li = el("li", {}, nodeEl(n, path, under)), o = resolveNode(sm, n), below = o.restricted ? o.title : under;
+    if (n.children.length && !collapsed.has(n.id)) li.append(el("ul", {}, ...n.children.map((c, i) => branch(c, [...path, i], below))));
     return li;
   };
   f2Rename = () => {
@@ -424,9 +434,13 @@ export function renderSitemap(sm, opts) {
     const flagPaths = paths.filter((p) => canFlag(getNode(sm, p).type));
     const ns = el("select", { "aria-label": "Not solved here, for all the selected pages", disabled: !flagPaths.length }, el("option", { value: "", textContent: "(keep)" }), el("option", { value: "1", textContent: "Yes, no screen is built" }), el("option", { value: "0", textContent: "No, solved here" }));
     ns.onchange = () => { if (ns.value) onBulk?.(updateNodes(sm, flagPaths, { notSolved: ns.value === "1" })); };
+    const rx = el("select", { "aria-label": "Restricted access, for all the selected pages" }, el("option", { value: "", textContent: "(keep)" }), el("option", { value: "1", textContent: "Yes, restricted" }), el("option", { value: "0", textContent: "No, open to all" }));
+    const rxFor = el("input", { type: "text", placeholder: "For whom, e.g. teachers only", spellcheck: false, "aria-label": "For whom the selected pages are" });
+    rx.onchange = () => { if (rx.value) bulk(rx.value === "1" ? { restricted: true, ...(rxFor.value.trim() ? { access: rxFor.value } : {}) } : { restricted: false }); };
+    rxFor.onchange = () => { if (rxFor.value.trim()) bulk({ access: rxFor.value }); };
     return el("div", { className: "sm-edit", role: "group", "aria-label": `${paths.length} selected pages` },
       el("div", { className: "sm-multi" }, el("b", { textContent: `${paths.length} pages selected` }), el("span", { className: "mute", textContent: nodes.map((n) => n.title).join(" · ") })),
-      el("div", { className: "sm-settings" }, field("Type", type), field("Not solved here", ns), field("Approved", ap)),
+      el("div", { className: "sm-settings" }, field("Type", type), field("Not solved here", ns), field("Approved", ap), field("Restricted access", rx), field("For whom", rxFor)),
       el("div", { className: "sm-acts" }, inPanel ? null : annoButton(paths), el("button", { type: "button", textContent: "Clear the selection", onclick: () => onSelect?.(paths[paths.length - 1], false) }), createMany(paths)));
   }
   /** Several pages at once: the screens are created for the selected pages only, not for the whole map. */
@@ -502,10 +516,18 @@ export function renderSitemap(sm, opts) {
     const cb = el("input", { type: "checkbox", checked: Boolean(node.approved) }); cb.onchange = () => set({ approved: cb.checked });
     return el("label", { className: "sm-f sm-flag", title: "You have reviewed this page: the agent keeps it as it is on a revision, and changing it here asks first when it has a screen" }, cb, el("span", { textContent: "Approved" }));
   }
+  /** Restricted access: only some users see the page (behind authorization); for whom is a note next to it. A page under a restricted one is behind it too. */
+  function accessFields() {
+    const cb = el("input", { type: "checkbox", checked: Boolean(node.restricted) }); cb.onchange = () => set({ restricted: cb.checked });
+    let up = ""; for (let k = sel.length - 1; k >= 0 && !up; k--) { const a = resolveNode(sm, getNode(sm, sel.slice(0, k))); if (a?.restricted) up = a.title; }
+    const flag = el("label", { className: "sm-f sm-flag", title: "The content is behind authorization: only some users see it" }, cb, el("span", { textContent: "Restricted access" }));
+    if (!node.restricted) return [flag, up ? el("p", { className: "mute sm-inh", textContent: `Behind restricted access already: it is under ${up}.` }) : null];
+    return [flag, field("For whom", text(node.access, "access", "e.g. teachers only, students of the programme"))];
+  }
   const inPanel = sideTitle(node.title, true, [sel]);
   out.append(el("div", { className: "sm-edit", role: "group", "aria-label": `Page ${node.title}` },
     el("div", { className: "sm-chead sm-shead" }, el("b", { textContent: "Page settings" })),
-    el("div", { className: "sm-fields" }, field("Name", text(node.title, "title")), field("Type", type), canFlag(node.type) ? flagField() : null, node.type !== "external" ? approveField() : null, field("Screen file", screenField()), field("Note", text(node.note, "note", "What the page is for")), field("Source", sourceField()), sel.length ? el("div", { className: "sm-f" }, el("span", { textContent: "Also shown" }), refsField()) : null),
+    el("div", { className: "sm-fields" }, field("Name", text(node.title, "title")), field("Type", type), canFlag(node.type) ? flagField() : null, node.type !== "external" ? approveField() : null, ...accessFields(), field("Screen file", screenField()), field("Note", text(node.note, "note", "What the page is for")), field("Source", sourceField()), sel.length ? el("div", { className: "sm-f" }, el("span", { textContent: "Also shown" }), refsField()) : null),
     el("div", { className: "sm-acts" },
       opts.editorHost ? null : btn("Deselect", () => onSelect?.(null, false), { title: "Select no page (also a click on the empty map, or on the selected page)" }),
       inPanel ? null : annoButton([sel]), // on the card (no side panel) the action sits with the others

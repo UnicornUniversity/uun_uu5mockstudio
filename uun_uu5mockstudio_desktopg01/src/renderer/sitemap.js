@@ -3,7 +3,9 @@ import { parseLink } from "./docLinks.js";
 
 /**
  * The sitemap of a portal or a web site: a tree of pages. In a plan it is the fenced block `uu5-sitemap`:
- * { "kind"?: "web" | "portal", "root": { "id", "title", "type": "page" | "sheet" | "section" | "group" | "external", "notSolved"?: true, "approved"?: true, "file"?: "x.html", "note"?, "source"?, "children"?: [ … ] } }.
+ * { "kind"?: "web" | "portal", "root": { "id", "title", "type": "page" | "sheet" | "section" | "group" | "external", "notSolved"?: true, "approved"?: true, "file"?: "x.html", "note"?, "restricted"?: true, "access"?, "source"?, "children"?: [ … ] } }.
+ * `restricted` marks content behind authorization (only some users see it) and `access` (optional, written only with it) says for whom, e.g. "teachers only".
+ * The pages below a restricted node are behind it too (shown so in the app, not written).
  * `approved` marks a node the user has reviewed and approved: the agent keeps it as it is (title, place, type, file).
  * `notSolved` is a flag of a page, a sheet or a section that exists but is not solved here: it stays in the map, no screen is built for it and it is not counted.
  * An external link is always not solved here (it leads out), so it looks the same. The old type "stub" is read as a page with the flag.
@@ -53,6 +55,8 @@ const CM_SEP = " ¦ ";
 const splitComments = (c) => String(c ?? "").split(CM_SEP).map((t) => t.trim()).filter(Boolean);
 const clip = (s, n) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 /** The address a page was taken from, when it is a link the app can read (http/https, at most 500 characters). */
+/** For whom restricted content is (at most 160 characters). */
+const accessOf = (v) => clip(v, 160);
 const sourceOf = (v) => { const d = typeof v === "string" && v.length <= 500 ? parseLink(v) : null; return d ? d.url : undefined; };
 
 /** A valid sitemap ({ root }) from whatever the agent or an editor wrote, or null when there is nothing usable. Unknown keys are dropped, ids made unique. */
@@ -72,7 +76,8 @@ export function normalizeSitemap(raw) {
     const file = FILE.test(String(n.file ?? "")) ? String(n.file) : undefined;
     const type = typeOf(n.type) ?? "page", note = clip(n.note, 240), comment = clip(n.comment, 1000), source = sourceOf(n.source);
     const notSolved = (n.notSolved === true || n.type === "stub") && canFlag(type), approved = n.approved === true;
-    return { id: myId, title, type, ...(notSolved ? { notSolved } : {}), ...(approved ? { approved } : {}), ...(file ? { file } : {}), ...(note ? { note } : {}), ...(source ? { source } : {}), ...(comment ? { comment } : {}), children: kids };
+    const access = accessOf(n.access), restricted = n.restricted === true || Boolean(access); // who it is for says it is restricted
+    return { id: myId, title, type, ...(notSolved ? { notSolved } : {}), ...(approved ? { approved } : {}), ...(file ? { file } : {}), ...(note ? { note } : {}), ...(restricted ? { restricted } : {}), ...(access ? { access } : {}), ...(source ? { source } : {}), ...(comment ? { comment } : {}), children: kids };
   };
   const root = walk(src, 0), kind = raw?.kind === "portal" ? "portal" : null;
   if (!root) return null;
@@ -205,8 +210,8 @@ export function applyLinks(sm, { replace = [], add = [], primary = [] } = {}) {
 }
 /**
  * The agent changes the structure of the map (the tool sitemap_edit). `ops` run in order, each by ids, and a later one may use the id an `add` reported:
- * { op: "add", title, type?, under?, before?, after?, id?, note?, file?, notSolved? } a new page (or group, sheet, section, external link) inside `under` (at its end)
- * or right before / after a node; { op: "update", node, title?, type?, note?, file?, notSolved? }; { op: "move", node, under? | before? | after? } with its sub-pages;
+ * { op: "add", title, type?, under?, before?, after?, id?, note?, file?, notSolved?, restricted?, access? } a new page (or group, sheet, section, external link) inside `under` (at its end)
+ * or right before / after a node; { op: "update", node, title?, type?, note?, file?, notSolved?, restricted?, access? }; { op: "move", node, under? | before? | after? } with its sub-pages;
  * { op: "remove", node } with its sub-pages and the links to them (screen files stay in the project). A node approved by the user is not renamed, retyped, moved or
  * removed (nor a subtree that holds one); a change that cannot be made is skipped with the reason. -> { sitemap, done: [text], skipped: [text] }
  */
@@ -233,13 +238,13 @@ export function applyEdits(sm, ops = []) {
       const node = { id: uniqueId(next, slugify(o.id || title)), title, type, children: [] };
       const at = how === "inside" ? par.children.length : tp[tp.length - 1] + (how === "after" ? 1 : 0);
       par.children.splice(at, 0, node);
-      const np = [...parentPath, at], patched = updateNode(next, np, { ...(o.note != null ? { note: o.note } : {}), ...(o.file != null ? { file: o.file } : {}), ...(o.notSolved != null ? { notSolved: o.notSolved } : {}) });
+      const np = [...parentPath, at], patched = updateNode(next, np, { ...(o.note != null ? { note: o.note } : {}), ...(o.file != null ? { file: o.file } : {}), ...(o.notSolved != null ? { notSolved: o.notSolved } : {}), ...(o.restricted != null ? { restricted: o.restricted } : {}), ...(o.access != null ? { access: o.access } : {}) });
       done.push(`added ${where(patched, node.id)} {id: ${node.id}} [${type}]`); out = patched; continue;
     }
     const np = pathOfId(out, o?.node), n = np && getNode(out, np);
     if (!n) { skip(`no node with the id "${o?.node}"`); continue; }
     if (op === "update") {
-      const patch = {}; for (const k of ["title", "type", "note", "file", "notSolved"]) if (o[k] !== undefined) patch[k] = o[k];
+      const patch = {}; for (const k of ["title", "type", "note", "file", "notSolved", "restricted", "access"]) if (o[k] !== undefined) patch[k] = o[k];
       if (!Object.keys(patch).length) { skip("nothing to change"); continue; }
       const target = n.ref ? getNode(out, pathOfId(out, n.ref) ?? np) : n;
       if (target.approved && (patch.title !== undefined || patch.type !== undefined || patch.file !== undefined)) { skip("it is approved by the user: its title, type and file stay; ask the user to take the approval back first"); continue; }
@@ -270,12 +275,13 @@ export function applyEdits(sm, ops = []) {
   syncRefs(out.root);
   return { sitemap: out, done, skipped };
 }
-/** The link becomes a page of its own: a copy of the original (title, type, note, source, the flag), without the screen file and sub-pages. */
+/** The link becomes a page of its own: a copy of the original (title, type, note, source, the flags, who it is for), without the screen file and sub-pages. */
 export function detachRef(sm, path) {
   const n = getNode(sm, path); if (!n?.ref) return { sitemap: sm, path };
   const o = resolveNode(sm, n), out = clone(sm), x = getNode(out, path);
   delete x.ref; x.title = o.title; x.type = o.type;
   if (o.notSolved) x.notSolved = true; if (o.note) x.note = o.note; if (o.source) x.source = o.source;
+  if (o.restricted) x.restricted = true; if (o.access) x.access = o.access;
   return { sitemap: out, path };
 }
 
@@ -289,6 +295,8 @@ export function updateNode(sm, path, patch) {
     else if (k === "approved") { if (v) n.approved = true; else delete n.approved; }
     else if (k === "file") { if (!v) delete n.file; else if (FILE.test(String(v))) n.file = String(v); }
     else if (k === "note") { const t = clip(v, 240); if (t) n.note = t; else delete n.note; }
+    else if (k === "restricted") { if (v) n.restricted = true; else { delete n.restricted; delete n.access; } } // open to all: for whom goes too
+    else if (k === "access") { const t = accessOf(v); if (t) { n.access = t; n.restricted = true; } else delete n.access; }
     else if (k === "source") { const u = sourceOf(v); if (u) n.source = u; else delete n.source; }
     else if (k === "comment") { const t = clip(v, 1000); if (t) n.comment = t; else delete n.comment; }
   }
@@ -320,7 +328,7 @@ export function addSibling(sm, path, title) {
 export function duplicateNode(sm, path) {
   const src = getNode(sm, path); if (!path.length || !src || src.ref || src.children.length || countOwn(sm) >= MAX_NODES) return { sitemap: sm, path };
   const out = clone(sm), p = parentOf(out, path), at = path[path.length - 1] + 1, title = clip(`${src.title.slice(0, 73)} (copy)`, 80);
-  p.children.splice(at, 0, { id: uniqueId(out, slugify(title)), title, type: src.type, ...(src.notSolved ? { notSolved: true } : {}), ...(src.note ? { note: src.note } : {}), children: [] });
+  p.children.splice(at, 0, { id: uniqueId(out, slugify(title)), title, type: src.type, ...(src.notSolved ? { notSolved: true } : {}), ...(src.note ? { note: src.note } : {}), ...(src.restricted ? { restricted: true } : {}), ...(src.access ? { access: src.access } : {}), children: [] });
   return { sitemap: out, path: [...path.slice(0, -1), at] };
 }
 /** Removes the node with its subtree (never the root) and the links to the removed pages; returns the path of the neighbour to select. */
@@ -547,7 +555,7 @@ export function searchNodes(sm, query) {
   const words = fold(query).split(/\s+/).filter(Boolean), hits = [], open = new Set();
   if (!words.length || !sm?.root) return { hits, open: [] };
   const walk = (n, path, up) => { // a link is found as its original, not again
-    const text = fold([n.title, n.file, n.note, n.comment].filter(Boolean).join(" "));
+    const text = fold([n.title, n.file, n.note, n.access, n.comment].filter(Boolean).join(" "));
     if (!n.ref && words.every((w) => text.includes(w))) { hits.push({ path, id: n.id }); up.forEach((id) => open.add(id)); }
     n.children.forEach((c, i) => walk(c, [...path, i], [...up, n.id]));
   };
@@ -561,7 +569,7 @@ export function sitemapOutline(sm, { limit = 6000, ids = false } = {}) {
   const at = (n, t) => { const here = [...t, n.title]; where.set(n.id, here.join(" > ")); n.children.forEach((c) => at(c, here)); };
   if (sm?.root) at(sm.root, []);
   const id = (n) => (ids ? ` {id: ${n.id}}` : "");
-  const walk = (n, d) => { if (n.ref) { lines.push(`${"  ".repeat(d)}- ${n.title}${id(n)} [link: the same page as ${where.get(n.ref) ?? n.ref}${ids ? ` {id: ${n.ref}}` : ""}, shown here too]`); return; } lines.push(`${"  ".repeat(d)}- ${n.title}${id(n)}${n.type !== "page" ? ` [${n.type}]` : ""}${n.notSolved ? " [not solved here: no screen]" : ""}${n.approved ? " [APPROVED: keep as it is]" : ""}${n.file ? ` -> ${n.file}` : ""}${n.note ? ` (${n.note})` : ""}${n.source ? ` [source: ${n.source}]` : ""}`); n.children.forEach((c) => walk(c, d + 1)); };
+  const walk = (n, d) => { if (n.ref) { lines.push(`${"  ".repeat(d)}- ${n.title}${id(n)} [link: the same page as ${where.get(n.ref) ?? n.ref}${ids ? ` {id: ${n.ref}}` : ""}, shown here too]`); return; } lines.push(`${"  ".repeat(d)}- ${n.title}${id(n)}${n.type !== "page" ? ` [${n.type}]` : ""}${n.notSolved ? " [not solved here: no screen]" : ""}${n.restricted ? ` [restricted access${n.access ? `: ${n.access}` : ""}]` : ""}${n.approved ? " [APPROVED: keep as it is]" : ""}${n.file ? ` -> ${n.file}` : ""}${n.note ? ` (${n.note})` : ""}${n.source ? ` [source: ${n.source}]` : ""}`); n.children.forEach((c) => walk(c, d + 1)); };
   if (kindOf(sm) === "portal") lines.push("(a map of portals: [page] nodes are portals, documents of uuManagementKit; a [sheet] is a sheet of the portal above, with its own screen; a [section] is a part of the sheet above)");
   if (sm?.root) walk(sm.root, 0);
   const text = lines.join("\n");
@@ -585,11 +593,12 @@ export function svgLegend(kind = "web") {
     { key: "outside", type: "page", ns: true, label: "Not solved here, no screen is built" },
     { key: "ref", type: "page", ref: true, label: `The same ${portal ? "sheet or document" : "page"} as elsewhere in the map` },
     { key: "folded", type: "page", label: "Folded branch, pages below" },
+    { key: "restricted", type: "page", lock: true, label: "Restricted access, only some users see it" },
   ];
 }
 export const SVG_LEGEND = svgLegend("web");
-/** One node as SVG: the box, the accent bar, the mark (✔ ○ ↗ –), the title and, for a folded branch, the number below. */
-function nodeSvg({ x, y, w, h, type: t, ns = false, built, title = "", folded = 0, maxChars = 31, ref = false }) {
+/** One node as SVG: the box, the accent bar, the mark (✔ ○ ↗ –), the title, for a folded branch the number below, and a lock for restricted access. */
+function nodeSvg({ x, y, w, h, type: t, ns = false, built, title = "", folded = 0, maxChars = 31, ref = false, lock = false, access = "" }) {
   const grey = ns || t === "external"; // not solved here (an external link always): grey, whatever its type
   const out = [], accent = grey ? "#cdd3dd" : t === "page" ? "#2f6df6" : t === "sheet" ? "#14a3a3" : t === "group" ? "#98a2b3" : "#cdd3dd";
   const dash = t === "group" || ref ? ` stroke-dasharray="5 3"` : "";
@@ -599,9 +608,13 @@ function nodeSvg({ x, y, w, h, type: t, ns = false, built, title = "", folded = 
   if (!sec) out.push(`<rect x="${x}" y="${y + 6}" width="3" height="${h - 12}" rx="1.5" fill="${accent}"/>`);
   let mark = "", col = "#667085";
   if (ref) mark = "↪"; else if (t === "external") mark = "↗"; else if (ns) mark = "–"; else if (isScreenType(t)) { mark = built ? "✔" : "○"; col = built ? "#2f8f49" : "#667085"; }
-  if (mark) out.push(`<text x="${x + 14}" y="${y + h / 2 + 4.5}" fill="${col}">${mark}</text>`);
-  if (title) out.push(`<text x="${x + (mark ? 32 : 14)}" y="${y + h / 2 + 4.5}" fill="${ink}"${sec ? ` font-size="12"` : ""}>${esc(cut(title, (mark ? maxChars - 3 : maxChars) - (folded ? 5 : 0)))}</text>`);
+  const ty = y + h / 2 + (access ? -1.5 : 4.5); // with for whom (restricted access) the title goes up and that text below it
+  if (mark) out.push(`<text x="${x + 14}" y="${ty}" fill="${col}">${mark}</text>`);
+  if (title) out.push(`<text x="${x + (mark ? 32 : 14)}" y="${ty}" fill="${ink}"${sec ? ` font-size="12"` : ""}>${esc(cut(title, (mark ? maxChars - 3 : maxChars) - (folded ? 5 : 0) - (lock ? 2 : 0)))}</text>`);
+  if (access) out.push(`<text x="${x + (mark ? 32 : 14)}" y="${y + h / 2 + 10.5}" fill="#b54708" font-size="10">${esc(cut(access, Math.floor(((mark ? maxChars - 3 : maxChars) - (folded ? 5 : 0) - 2) * 1.25)))}</text>`);
   if (folded) out.push(`<text x="${x + w - 12}" y="${y + h / 2 + 4}" text-anchor="end" fill="#667085" font-size="12">▸ ${folded}</text>`);
+  if (lock) { const lx = x + w - (folded ? 46 : 20), ly = y + h / 2 - 6; out.push(`<g fill="none" stroke="#b54708" stroke-width="1.4"><path d="M${lx + 2} ${ly + 5}v-2a3 3 0 0 1 6 0v2"/><rect x="${lx}" y="${ly + 5}" width="10" height="7" rx="1.5" fill="#fef0c7"/></g>`); } // restricted access: a small lock at the right end
+  if (lock && access) out.unshift(`<g><title>${esc(`Restricted access: ${access}`)}</title>`), out.push("</g>"); // the whole text on hover
   return out.join("");
 }
 /**
@@ -628,6 +641,7 @@ export function sitemapSvg(sm, { isScreen = () => false, collapsed = new Set(), 
   for (const { n, folded } of flat) {
     const b = n.file && isScreen(n.file);
     if (n.ref) { used.add("ref"); continue; }
+    if (n.restricted) used.add("restricted");
     used.add(n.notSolved ? "outside" : n.type === "page" ? (b ? "built" : "planned") : n.type === "sheet" ? (b ? "sheet-built" : "sheet-planned") : n.type);
     if (folded) used.add("folded");
   }
@@ -644,14 +658,14 @@ export function sitemapSvg(sm, { isScreen = () => false, collapsed = new Set(), 
   const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="${FONT}" font-size="13">`, `<rect width="100%" height="100%" fill="#ffffff"/>`];
   for (const [a, b] of edges) { const x1 = a.x + NW, y1 = a.y + NH / 2, x2 = b.x, y2 = b.y + NH / 2, xm = x1 + GX / 2; out.push(`<path d="M${x1} ${y1}H${xm}V${y2}H${x2}" fill="none" stroke="#cdd3dd" stroke-width="1.5"/>`); }
-  for (const { n, x, y, folded } of flat) { const o = orig(n); out.push(nodeSvg({ x, y, w: NW, h: NH, type: o.type, ns: Boolean(o.notSolved), built: Boolean(o.file && isScreen(o.file)), title: o.title, folded: folded ? descendants(n) : 0, ref: Boolean(n.ref) })); }
+  for (const { n, x, y, folded } of flat) { const o = orig(n); out.push(nodeSvg({ x, y, w: NW, h: NH, type: o.type, ns: Boolean(o.notSolved), built: Boolean(o.file && isScreen(o.file)), title: o.title, folded: folded ? descendants(n) : 0, ref: Boolean(n.ref), lock: Boolean(o.restricted), access: o.restricted ? o.access ?? "" : "" })); }
   if (placed.length) {
     const top = legendTop + 4;
     out.push(`<g class="legend"><line x1="${PAD}" y1="${top}" x2="${width - PAD}" y2="${top}" stroke="#e4e7ec"/>`);
     out.push(`<text x="${PAD}" y="${top + 24}" fill="#667085" font-size="11" font-weight="600" letter-spacing=".06em">LEGEND</text>`);
     for (const l of placed) {
       const y = top + 24 + 14 + l.y;
-      out.push(nodeSvg({ x: l.x, y, w: LW, h: LH, type: l.type, ns: Boolean(l.ns), built: l.key === "built" || l.key === "sheet-built", folded: l.key === "folded" ? "N" : 0, ref: Boolean(l.ref) }));
+      out.push(nodeSvg({ x: l.x, y, w: LW, h: LH, type: l.type, ns: Boolean(l.ns), built: l.key === "built" || l.key === "sheet-built", folded: l.key === "folded" ? "N" : 0, ref: Boolean(l.ref), lock: Boolean(l.lock) }));
       out.push(`<text x="${l.x + LW + LGAP}" y="${y + LH / 2 + 4}" fill="#344054" font-size="12">${esc(l.label)}</text>`);
     }
     out.push("</g>");
@@ -664,7 +678,7 @@ export function sitemapSvg(sm, { isScreen = () => false, collapsed = new Set(), 
 const U5_SCHEME = { page: "primary", sheet: "secondary", section: "neutral", group: "neutral", external: "neutral" };
 const u5Text = (t) => String(t).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
 /**
- * The whole map as a uu5string with `Uu5TreeBricks.Tree`: a title and a badge with the kind of each node (plus NOT SOLVED and APPROVED badges), nested as in the map.
+ * The whole map as a uu5string with `Uu5TreeBricks.Tree`: a title and a badge with the kind of each node (plus NOT SOLVED, RESTRICTED with for whom, and APPROVED badges), nested as in the map.
  * The branches in `collapsed` (ids) stay folded, as in the app. Comments, notes, files and sources are left out. Returns "" when there is no map.
  */
 export function sitemapUu5String(sm, { collapsed = new Set() } = {}) {
@@ -674,7 +688,7 @@ export function sitemapUu5String(sm, { collapsed = new Set() } = {}) {
     const n = n0.ref ? ids.get(n0.ref) ?? n0 : n0, link = Boolean(n0.ref); // a link shows its original, without its sub-pages
     const out = isOutside(n), scheme = out ? "neutral" : U5_SCHEME[n.type] ?? "neutral", label = typeShort(kind, n.type).toUpperCase();
     const badge = (s, text) => `<Uu5Bricks.Badge colorScheme="${s}">${text}</Uu5Bricks.Badge>`;
-    const it = { header: `<uu5string />${u5Text(n.title)} ${badge(scheme, label)}${n.notSolved ? ` ${badge("neutral", "NOT SOLVED")}` : ""}${n.approved ? ` ${badge("positive", "APPROVED")}` : ""}${link ? ` ${badge("neutral", "ALSO ELSEWHERE")}` : ""}`, colorScheme: scheme };
+    const it = { header: `<uu5string />${u5Text(n.title)} ${badge(scheme, label)}${n.notSolved ? ` ${badge("neutral", "NOT SOLVED")}` : ""}${n.restricted ? ` ${badge("warning", `RESTRICTED${n.access ? ` · ${u5Text(n.access)}` : ""}`)}` : ""}${n.approved ? ` ${badge("positive", "APPROVED")}` : ""}${link ? ` ${badge("neutral", "ALSO ELSEWHERE")}` : ""}`, colorScheme: scheme };
     if (out || n.type === "group" || link) it.significance = "subdued";
     if (!link && n.children.length) { it.expanded = !collapsed.has(n.id); it.itemList = n.children.map(item); }
     return it;

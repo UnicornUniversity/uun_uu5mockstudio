@@ -1947,3 +1947,8 @@ body.docview-on :is(#selbar,#selmenu){display:none!important} /* the bar of the 
 @media (max-width:720px){#helpbox .hp-side{width:200px}}
 /* a message sent in Plan mode: the agent only proposed a plan */
 .msg.user .sent-plan{display:inline-block;margin-right:6px;padding:0 6px;border-radius:5px;background:rgba(255,255,255,.22);font-size:11px;font-weight:600;letter-spacing:.02em;line-height:18px;vertical-align:1px}
+/* restricted access on a sitemap page: a lock next to the name (amber), a faint one on the pages below a restricted page */
+.sm-lock{flex:none;display:inline-flex;width:13px;height:13px;color:#b54708}
+.sm-lock svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.sm-lock.inh{opacity:.35;color:var(--mute)}
+.sm-inh{margin:-2px 0 6px;font-size:11px}
