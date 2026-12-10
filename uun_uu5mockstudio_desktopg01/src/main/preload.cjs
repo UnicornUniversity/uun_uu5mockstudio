@@ -180,6 +180,8 @@ contextBridge.exposeInMainWorld("studio", {
   jsxEditText: (file, ordinal, old, value) => invoke("jsx:editText", { file, ordinal, old, value }),
   jsxItems: (file, ordinal, prop, op, indexes, props, at) => invoke("jsx:items", { file, ordinal, prop, op, indexes, props, at }),
   jsxDuplicate: (file, ordinals) => invoke("jsx:duplicate", { file, ordinals }),
+  jsxRestricted: (file, ordinal) => invoke("jsx:restricted", { file, ordinal }),
+  jsxSetRestricted: (file, ordinal, access) => invoke("jsx:setRestricted", { file, ordinal, access }),
   jsxDelete: (file, ordinals) => invoke("jsx:delete", { file, ordinals }),
   jsxMoves: (file, ops) => invoke("jsx:moves", { file, ops }),
   screenDeleteInfo: (file) => invoke("screen:deleteInfo", file),

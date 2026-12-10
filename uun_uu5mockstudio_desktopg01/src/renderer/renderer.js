@@ -23,6 +23,7 @@ import { createCommentsPanel } from "./commentsPanel.js";
 import { COMMENTS } from "./features.js";
 import { createFlowLayer } from "./flowLayer.js";
 import { createVariantLayer, groupVariants } from "./variantLayer.js";
+import { unstack } from "./arrange.js";
 import { createVariantsDialog } from "./variantsDialog.js";
 import { buildVariantsPrompt, variantNames, variantInfo } from "./variants.js";
 import { buildGuidePrompt, guideTemplate } from "./guide.js";
@@ -43,7 +44,7 @@ import { createPlanCards } from "./planCards.js";
 import { createPlansMenu } from "./plansMenu.js";
 import { providerOf, windowsFor, resetText, levelOf } from "./limits.js";
 import { parsePlan, serializePlan, slugify, withStatus } from "./planDoc.js";
-import { reviseMessage, takeComments, serializeSitemap, extractSitemap, normalizeSitemap, countScreens, kindOf, countBuilt, sitemapFromScreens, sitemapSvg, sitemapUu5String, sitemapOffered } from "./sitemap.js";
+import { reviseMessage, takeComments, serializeSitemap, extractSitemap, normalizeSitemap, countScreens, kindOf, countBuilt, sitemapFromScreens, sitemapSvg, sitemapUu5String, sitemapOffered, restrictedScreens } from "./sitemap.js";
 import { extractPlan, approvalMessage, answersText, serializeTree, regenerateMessage, normalizeTree } from "./planTree.js";
 import { esc, markdown } from "./markdown.js";
 import { createChatDock } from "./chatdock.js";
@@ -555,7 +556,7 @@ const syncEmptyForCards = () => $("empty")?.classList.toggle("has-cards", planCa
 let projectSitemap = null;
 let p4uOn = false; // signed in to Plus4U with a usable token: only then the Plus4U features show
 let plus4uBar = null; // the Plus4U link in the toolbar (created further down; loadProject may run before)
-function setProjectSitemap(r) { projectSitemap = r?.sitemap ? r : null; if (projectSitemap) takeOldMapNotes(); planCards.setSitemap(projectSitemap); syncEmptyForCards(); updateMapBtn(); plansMenu?.render?.(); sitemapMenu?.render?.(); }
+function setProjectSitemap(r) { projectSitemap = r?.sitemap ? r : null; canvas.setLocks(restrictedScreens(projectSitemap?.sitemap)); if (projectSitemap) takeOldMapNotes(); planCards.setSitemap(projectSitemap); syncEmptyForCards(); updateMapBtn(); plansMenu?.render?.(); sitemapMenu?.render?.(); }
 /** Whether this project gets the sitemap offered: it has one, or it was started as a whole web site or portal (sitemap.js). */
 const mapOffered = () => Boolean(project) && sitemapOffered({ hasSitemap: Boolean(projectSitemap), scope: projectScope, level: projectLevel });
 /** The Sitemap button of the toolbar is there only where a sitemap is offered; elsewhere it is made from the Plans menu. */
@@ -979,16 +980,20 @@ window.studio.onPlansChanged(({ project: p, plans }) => { if (p === project) onP
 window.studio.onSitemapChanged(({ project: p, sitemap, hasPrev }) => { if (p === project) setProjectSitemap(sitemap ? { sitemap, hasPrev } : null); });
 function syncFrames(screens) {
   const added = [];
-  for (const f of screens) if (!canvas.get(f)) {
+  // the screens with a saved place go first: a new one is put to the right of all of them, not at 0,0 under one that is added later
+  const order = [...screens.filter((f) => savedLayout[f]), ...screens.filter((f) => !savedLayout[f])];
+  for (const f of order) if (!canvas.get(f)) {
     added.push(f);
     const fr = canvas.addFrame(f, savedLayout[f] ?? (defaultEnv ? { env: defaultEnv } : undefined));
     fr.view.addEventListener("console-message", (e) => inspector.handleConsole(f, e.message));
   }
   for (const f of canvas.files()) if (!screens.includes(f)) canvas.removeFrame(f);
+  if (added.length) { const moves = unstack(canvas.rects()); if (moves.length) { canvas.moveFrames(moves); setTimeout(persistLayout, 0); } } // screens saved on top of each other are put side by side; saved also when they come with the opening of a project, which saves nothing while it loads
   for (const f of added) { const v = !savedLayout[f] && variantInfo(f, canvas.files()); if (v) vlayer?.arrange(v.base); } // new variants are put in a row below their original
   planCards?.refresh(); $("empty").hidden = screens.length > 0;
   // the Edit mode edits the screens: with none on the canvas there is nothing to edit
   $("inspect").hidden = screens.length === 0; if (screens.length === 0 && inspector.on) setInspect(false); renderTabs(); desc?.refreshScreens(); vlayer?.draw(); if (flow) updateFlowBtn();
+  if (added.length) canvas.setLocks(restrictedScreens(projectSitemap?.sitemap));
 }
 function renderTabs() {
   const keep = $("tabs").scrollLeft; // replaceChildren would reset the strip to the left
@@ -1205,13 +1210,14 @@ const actionListEditor = createActionListEditor({ api: {
 } });
 const propsPanel = createPropsPanel({
   getScreens: () => canvas.files(),
-  api: { markLevel: (file, i, item) => { const v = viewOfFile(file); if (v) inspector.markLevel(v, i, item); }, editList: (o) => actionListEditor.open(o), setText: window.studio.jsxSetText, pickIcon: (o) => iconPicker.pick(o), ensureIconFonts: (b) => iconPicker.ensureFonts(b), ensureBmlFonts: () => iconPicker.ensureBmlFonts(), setBranch: window.studio.jsxSetBranch, inspect: window.studio.jsxInspect, set: window.studio.jsxSet, remove: window.studio.jsxRemove, openExternal: window.studio.openExternal },
+  api: { restrictedOf: window.studio.jsxRestricted, markLevel: (file, i, item) => { const v = viewOfFile(file); if (v) inspector.markLevel(v, i, item); }, editList: (o) => actionListEditor.open(o), setText: window.studio.jsxSetText, pickIcon: (o) => iconPicker.pick(o), ensureIconFonts: (b) => iconPicker.ensureFonts(b), ensureBmlFonts: () => iconPicker.ensureBmlFonts(), setBranch: window.studio.jsxSetBranch, inspect: window.studio.jsxInspect, set: window.studio.jsxSet, remove: window.studio.jsxRemove, openExternal: window.studio.openExternal },
   onUse: (p) => { if (marked.length > 1) return useMarked(); addChip(p); $("prompt").focus(); },
   onComment: (on) => COMMENTS && comments.open({ on }),
   onStructure: (p) => structureDialog.open(p.file, { ordinal: p.ordinal, name: p.name }),
   onDelete: (p) => copyRefused([p]) || deleteInScreen({ file: p.file, items: [{ ordinal: p.ordinal, name: p.name, sub: p.sub ?? null }] }),
   onDuplicate: (p) => copyRefused([p]) || duplicateInScreen({ file: p.file, items: [{ ordinal: p.ordinal, name: p.name, sub: p.sub ?? null }] }),
   onCopyUu5: (p) => copyUu5Components(p),
+  onRestrict: (p) => restrictInScreen(p),
   onAddItem: (p) => addItemInScreen({ file: p.file, ordinal: p.ordinal, prop: p.sub.prop, after: p.sub.index, ownerName: p.ownerName }),
 });
 let structFrom = null; // the screen whose structure the inspector was opened from (for the way back)
@@ -2631,6 +2637,14 @@ async function changeProject(action) {
   const r = await action();
   if (r?.error) toast(r.error, { err: true }); else if (r && !r.canceled) loadProject(r);
   return r;
+}
+/** A section behind authorization (restricted.mjs): the component is wrapped in a marked div, for whom is asked; `remove` takes the mark away. */
+async function restrictInScreen({ file, ordinal, name, access }) {
+  const short = (n) => String(n ?? "the component").replace(/^(Uu5|Plus4U5)[A-Za-z0-9]*\./, ""), value = access ?? null, remove = value === null;
+  const r = await window.studio.jsxSetRestricted(file, ordinal, value).catch((e) => ({ error: String(e?.message ?? e) }));
+  if (r?.error) return toast(`The mark was not changed: ${r.error}`, { err: true });
+  markAfterReload(file, [r.ordinal]);
+  toast(remove ? `${short(name)} is open to all again.` : `${short(name)} is behind authorization${value ? ` (${value})` : ""}.`, { action: { label: "Undo", run: () => stepScreen(file, "undo") } });
 }
 function askText({ title, value = "", ok = "OK" }) {
   return new Promise((resolve) => {

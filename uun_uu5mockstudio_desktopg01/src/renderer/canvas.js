@@ -427,6 +427,16 @@ export function createCanvas({ root, world, onComments, onNavigate, urlFor, prel
       for (const f of list) { const p = pos.get(f.file); if (p) { f.x = p.x; f.y = p.y; layoutFrame(f); } }
       remember(before); onChange?.("layout"); fitBounds(list);
     },
+    /** `map`: { file: { access, under? } } the screens behind authorization in the sitemap: a lock in front of the name, its tooltip says for whom. */
+    setLocks: (map = {}) => {
+      for (const f of frames.values()) {
+        const r = map[f.file], name = f.el.querySelector(".fname"); let lock = f.el.querySelector(".flock");
+        if (!r) { lock?.remove(); continue; }
+        if (!lock) { lock = document.createElement("span"); lock.className = "flock"; lock.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'; name.before(lock); }
+        const t = `Restricted access${r.access ? `: ${r.access}` : ""} (sitemap)${r.under ? ` — behind ${r.under}` : ""}`;
+        lock.title = t; lock.setAttribute("aria-label", t); lock.classList.toggle("inh", Boolean(r.under));
+      }
+    },
     /** `map`: { file: number of open comments }; the comment button of every frame shows it. */
     setCommentCounts: (map = {}) => { cmtCounts = map; for (const f of frames.values()) applyCommentCount(f); },
     setScreenNotes,

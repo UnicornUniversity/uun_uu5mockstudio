@@ -440,3 +440,13 @@ test("restricted access: the exports say for whom", async () => {
   assert.ok(u5.includes("RESTRICTED · jen vyučující")); assert.ok(u5.includes(">RESTRICTED<")); // B: no for whom, the badge alone
   assert.ok(svg.includes(">jen vyučující</text>")); assert.ok(svg.includes("<title>Restricted access: jen vyučující</title>"));
 });
+
+test("restrictedScreens: the screens behind authorization, own or through a page above", async () => {
+  const { restrictedScreens } = await import("../src/renderer/sitemap.js");
+  const sm = { root: { id: "r", title: "Portal", type: "page", file: "portal.html", children: [
+    { id: "t", title: "Teachers", type: "page", file: "teachers.html", restricted: true, access: "teachers only", children: [{ id: "g", title: "Grades", type: "page", file: "grades.html" }] },
+    { id: "s", title: "Staff", type: "page", file: "staff.html", restricted: true },
+  ] } };
+  assert.deepEqual(restrictedScreens(sm), { "teachers.html": { access: "teachers only" }, "grades.html": { access: "teachers only", under: "Teachers" }, "staff.html": { access: "" } });
+  assert.deepEqual(restrictedScreens(null), {});
+});

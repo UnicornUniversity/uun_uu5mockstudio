@@ -696,3 +696,21 @@ export function sitemapUu5String(sm, { collapsed = new Set() } = {}) {
   const json = JSON.stringify([item(sm.root)]).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   return `<Uu5TreeBricks.Tree itemList="<uu5json/>${json}" itemSignificance="distinct"/>`;
 }
+
+/**
+ * The screens of the map behind authorization: { "file.html": { access, under? } } — `access` for whom ("" when not said), `under` the title
+ * of the restricted page above when the screen is behind it only through that page. A screen at several places counts once restricted at any.
+ */
+export function restrictedScreens(sm) {
+  const out = {};
+  if (!sm?.root) return out;
+  const walkR = (n, up) => {
+    const o = resolveNode(sm, n), own = o.restricted === true;
+    if (o.file && (own || up) && !out[o.file]?.own) out[o.file] = own ? { access: o.access ?? "", own: true } : { access: up.access, under: up.title };
+    const next = own ? { title: o.title, access: o.access ?? "" } : up;
+    for (const c of n.children ?? []) walkR(c, next);
+  };
+  walkR(sm.root, null);
+  for (const v of Object.values(out)) delete v.own;
+  return out;
+}

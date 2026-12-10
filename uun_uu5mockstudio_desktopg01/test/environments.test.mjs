@@ -45,3 +45,10 @@ test("the built-in Portal template starts in uuManagementKit", async () => {
 test("the shell puts the content on a white background", () => {
   assert.ok(wrapPage(PAGE, "managementkit").includes("html,body{background:#fff!important}"));
 });
+
+test("Terri sits in the top bar next to +4U, not in the route header", () => {
+  const out = wrapPage(PAGE, "managementkit");
+  const top = out.slice(out.indexOf('<div class="mk-top"'), out.indexOf('<div class="mk-side"'));
+  assert.ok(top.includes("mk-terri") && top.indexOf("mk-terri") < top.indexOf("mk-4u"));
+  assert.ok(!out.includes("mk-dot"));
+});

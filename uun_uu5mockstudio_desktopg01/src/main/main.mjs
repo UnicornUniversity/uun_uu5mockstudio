@@ -20,6 +20,7 @@ import { findClaude, getStatus, login, cancelLogin, installClaude, cancelInstall
 import { shouldCheck } from "./pluginUpdates.mjs";
 import { createCdnCache } from "./cdnCache.mjs";
 import { wrapPage, ENVIRONMENTS } from "./environments.mjs";
+import { injectRestricted } from "./restricted.mjs";
 import { PICKER, EXTRACT, SLOT_MESSAGE, SAVE_MESSAGE } from "./frameCapture.mjs";
 import { loadFrame, listFrames, saveFrame, updateFrame, readFrame, parseFrameEnv, frameEnv, SCOPES } from "./frames.mjs";
 import { WARMUP_GROUPS, warmupPage } from "./warmup.mjs";
@@ -68,6 +69,7 @@ import { bundlePath, canSelfUpdate, downloadTo, digestHex, unpackAndCheck, start
 import { captureScreen, formatFromPath, IMAGE_FORMATS } from "./capture.mjs";
 import { buildEml, mailBody } from "./mailDraft.mjs";
 import { buildMenuTemplate } from "./menu.mjs";
+import { setRestricted, restrictedOfElement } from "./jsxSource.mjs";
 import { tagHtml, structureOf, structureOutline, moveElements, insertElement, removeElements, duplicateElements, editText, changeItems, describeElement, describeItem, elementNames, setProp, removeProp, setItemProp, removeItemProp, setBranch, setItemBranch, describeList, addItem, removeItem, moveItem, duplicateItem, replaceItem, setText } from "./jsxSource.mjs";
 import { createDocs, describeComponents } from "./uu5Docs.mjs";
 import { isRole } from "../renderer/role.js";
@@ -121,7 +123,7 @@ app.whenReady().then(async () => {
     } catch { return ""; }
   };
   const routes = Object.fromEntries(WARMUP_GROUPS.map((g, i) => [`/__warmup/${i}.html`, warmupPage(g)]));
-  const { port } = await startMockServer(root, { routes, transformHtml: (html, q, rel) => wrapPage(injectBrand(tagHtml(html), brandCssOf(String(rel ?? "").split("/")[1])), q?.get("env"), (env) => loadFrame((scope) => frameBase(scope, String(rel ?? "").split("/")[1]), env)), dynamic: (rel) => (rel.startsWith(PREVIEW_PREFIX) && rel.endsWith(".html") ? previewPage(rel.slice(PREVIEW_PREFIX.length, -5), docs) : null) }); // serves every project: /<project>/<screen>.html
+  const { port } = await startMockServer(root, { routes, transformHtml: (html, q, rel) => wrapPage(injectRestricted(injectBrand(tagHtml(html), brandCssOf(String(rel ?? "").split("/")[1]))), q?.get("env"), (env) => loadFrame((scope) => frameBase(scope, String(rel ?? "").split("/")[1]), env)), dynamic: (rel) => (rel.startsWith(PREVIEW_PREFIX) && rel.endsWith(".html") ? previewPage(rel.slice(PREVIEW_PREFIX.length, -5), docs) : null) }); // serves every project: /<project>/<screen>.html
 
   // Record/replay cache for the plus4u CDN: mockups keep rendering offline once their libraries have been loaded.
   let offline = Boolean(loadApp().offline), warming = false;
@@ -290,6 +292,14 @@ app.whenReady().then(async () => {
     const r = duplicateElements(html, Array.isArray(ordinals) ? ordinals : []);
     if (r.copies.length && r.html !== html) save(p, html, r.html, r.copies.length === 1 ? "Duplicated a component" : "Duplicated components");
     return { copies: r.copies, failed: r.failed };
+  }));
+  // a section behind authorization: the wrapper <div data-uu5mock-restricted="for whom"> around a component (restricted.mjs draws it)
+  ipcMain.handle("jsx:restricted", guard((_e, { file, ordinal }) => restrictedOfElement(fs.readFileSync(screenPath(file), "utf8"), ordinal)));
+  ipcMain.handle("jsx:setRestricted", guard((_e, { file, ordinal, access }) => {
+    const p = screenPath(file), html = fs.readFileSync(p, "utf8"), r = setRestricted(html, ordinal, access ?? null);
+    if (r.error) return { error: r.error };
+    if (r.html !== html) save(p, html, r.html, access == null ? "Section open to all" : "Section behind authorization");
+    return { ordinal: r.ordinal };
   }));
   // the text of a component changed on the screen (double click in the Edit mode): found in the file by what it said
   ipcMain.handle("jsx:editText", guard((_e, { file, ordinal, old, value }) => {

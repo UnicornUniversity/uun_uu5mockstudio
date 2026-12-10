@@ -43,7 +43,9 @@ body{padding:var(--mk-top) 0 0 var(--mk-side)!important;margin:0!important;box-s
 [data-uu5mock-shell] *{box-sizing:border-box}
 .mk-top{position:fixed;z-index:2147483000;top:0;left:0;right:0;height:var(--mk-top);background:#0b3a8f;color:#fff;display:flex;align-items:center;padding:0 16px 0 10px;gap:16px;font-weight:500}
 .mk-top img{width:36px;height:36px}.mk-top .mk-name{font-size:16px;flex:1}.mk-top .mk-lang{font-size:13px}
-.mk-top .mk-4u{background:#5cb85c;border-radius:6px;padding:4px 12px;font-weight:700;font-size:18px}
+.mk-top .mk-terri{margin-right:-8px;width:38px;height:38px;border-radius:6px;background:#e8336b;display:flex;align-items:center;justify-content:center}
+.mk-top .mk-terri:after{content:"";width:18px;height:18px;border:3px solid #fff;border-radius:50%;box-sizing:border-box}
+.mk-top .mk-4u{background:#5cb85c;border-radius:6px;padding:4px 12px;font-weight:700;font-size:18px;height:38px;display:flex;align-items:center}
 .mk-side{position:fixed;z-index:2147482999;top:var(--mk-top);left:0;bottom:0;width:var(--mk-side);background:#fff;border-right:1px solid #e0e0e0;display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:10px;color:#444}
 .mk-side .mk-avatar{width:36px;height:36px;border-radius:50%;background:#e5c9a8;margin-bottom:6px}
 .mk-side .mk-i{width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center}.mk-side .mk-i.on{background:#dbeafe;color:#1d5fbf}
@@ -53,18 +55,17 @@ body{padding:var(--mk-top) 0 0 var(--mk-side)!important;margin:0!important;box-s
 .mk-act{display:flex;align-items:center;gap:20px;color:#555;font-size:14px;padding-top:6px}
 .mk-act .mk-b{display:inline-flex;align-items:center;gap:6px}
 .mk-act .mk-explore{background:#f0f0f0;color:#222;border-radius:6px;padding:8px 14px}
-.mk-dot{width:18px;height:18px;border:3px solid #e0245e;border-radius:50%}
 @media (max-width:600px){html{--mk-side:0px}.mk-side{display:none}.mk-act{display:none}.mk-head{padding:10px 16px 0}.mk-title{font-size:22px}#uu5{padding:8px 16px 16px!important}}
 `;
 
 /** The shell of uuManagementKit as markup. */
 export function shellHtml({ title, parents }) {
   const crumbs = ["…", ...parents, title].map((c) => `<span>${esc(c)}</span>`).join("");
-  const top = `<div class="mk-top" data-uu5mock-shell><img src="${LOGO_URL}" alt="" /><span class="mk-name">Unicorn University</span><span class="mk-lang">CS</span><span class="mk-4u">+4U</span></div>`;
+  const top = `<div class="mk-top" data-uu5mock-shell><img src="${LOGO_URL}" alt="" /><span class="mk-name">Unicorn University</span><span class="mk-lang">CS</span><span class="mk-terri" title="Terri"></span><span class="mk-4u">+4U</span></div>`;
   return `<style data-uu5mock-shell>${CSS}</style>${top}
 <div class="mk-side" data-uu5mock-shell><div class="mk-avatar"></div>${MENU.map((m, i) => `<div class="mk-i${i === 0 ? " on" : ""}">${m}</div>`).join("")}</div>
 <div class="mk-head" data-uu5mock-shell><div><div class="mk-crumbs">${crumbs}</div><h1 class="mk-title">${esc(title)}</h1></div>
-<div class="mk-act"><span class="mk-b">Stránka ${CARET}</span><span class="mk-b">Dokument ${CARET}</span><span class="mk-b">0</span><span class="mk-b">0</span><span class="mk-b mk-explore">Prozkoumat</span><span class="mk-dot"></span></div></div>`;
+<div class="mk-act"><span class="mk-b">Stránka ${CARET}</span><span class="mk-b">Dokument ${CARET}</span><span class="mk-b">0</span><span class="mk-b">0</span><span class="mk-b mk-explore">Prozkoumat</span></div></div>`;
 }
 
 /**

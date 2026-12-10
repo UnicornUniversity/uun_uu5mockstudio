@@ -25,9 +25,12 @@ const escapeText = (s) => s.replace(/<(?=[A-Za-z/!])/g, "&lt;");
 const keepEdgeSpaces = (s) => s.replace(/^[ \t\r\n]+(?=\S)/, "&nbsp;").replace(/(?<=\S)[ \t\r\n]+$/, "&nbsp;").replace(/^[ \t\r\n]+$/, "&nbsp;");
 
 /** Adjacent texts merged (JSX splits `{" "}text` into two). */
+/** The wrapper that marks a section behind authorization on a screen (only the app draws it): its content goes on, the wrapper does not. */
+export const RESTRICTED_ATTR = "data-uu5mock-restricted";
+const isRestrictedWrap = (n) => n?.t === "el" && n.host && n.name === "div" && n.props && RESTRICTED_ATTR in n.props;
 function normalize(nodes = []) {
   const out = [];
-  for (const n of nodes) {
+  for (const n of nodes.flatMap((x) => (isRestrictedWrap(x) ? normalize(x.children) : [x]))) {
     if (!n) continue;
     if (n.t === "text") { if (n.v === "") continue; const last = out.at(-1); if (last?.t === "text") last.v += n.v; else out.push({ ...n }); }
     else out.push(n);

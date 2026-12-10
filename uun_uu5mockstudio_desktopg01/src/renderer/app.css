@@ -90,6 +90,10 @@ main{overflow:hidden}
 .frame{position:absolute}
 .ftitle{height:max(34px,calc(30px*var(--iz,1)));display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 2px;cursor:grab;user-select:none;color:var(--mute);font-size:calc(13px*var(--iz,1))}
 .fname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* a screen behind authorization in the sitemap: the lock of the map in front of its name (faint when it is behind a page above) */
+.flock{flex:none;display:inline-flex;width:1em;height:1em;margin-right:-2px;color:#b54708;pointer-events:auto}
+.flock svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.flock.inh{opacity:.45}
 .fctl{flex:none}
 .frame[data-compact="2"] .ffit,.frame[data-compact="2"] .ftpl,.frame[data-compact="3"] .fctl{display:none}
 .ftitle select{font-size:inherit;padding:0 4px;border-radius:5px;opacity:.8}
@@ -1734,6 +1738,8 @@ body.docview-on #tabs>*{display:none} /* the tabs of the screens belong to the c
 #inspector #insp-comp>button:hover{border-color:var(--line)}
 #inspector #insp-comp>#insp-use{background:var(--acc);color:#fff;margin-top:16px}
 #inspector #insp-comp>#insp-delete{background:none;color:#e5484d}
+/* restricted access of a section, as in the side panel of the sitemap: a flag and, when it is on, for whom */
+#insp-access .sm-f{margin-bottom:8px}#insp-access .sm-f.sm-flag span{font-size:13px}#insp-access input[type=text]{width:100%;box-sizing:border-box;margin-top:2px}
 #inspector #insp-comp>#insp-delete:hover{background:rgba(229,72,77,.1);border-color:transparent}
 /* ---------- one light work surface (like pen.dev): the canvas, the top bar, the sitemap and the space around the panels share one light grey;
    the docked chat and the right panels are white cards floating on it ---------- */

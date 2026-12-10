@@ -266,3 +266,9 @@ test("a Card with a dark background becomes the Background (margin, radius) with
   assert.match(text, /"padding":"32px","overflow":"hidden"/);
   assert.doesNotMatch(text, /Uu5Bricks\.Card/);
 });
+
+test("a section marked as behind authorization goes out without its wrapper", () => {
+  const r = toUu5String({ nodes: [{ t: "el", name: "div", host: true, props: { "data-uu5mock-restricted": "Jen pro studenty" }, children: [{ t: "el", name: "Uu5Elements.Text", props: { bold: true }, children: [{ t: "text", v: "Hodnocení" }] }] }] });
+  assert.ok(!r.text.includes("data-uu5mock-restricted") && !r.text.includes("<div"));
+  assert.ok(r.text.includes('<Uu5Elements.Text bold=true>Hodnocení</Uu5Elements.Text>') || r.text.includes("Hodnocení"));
+});

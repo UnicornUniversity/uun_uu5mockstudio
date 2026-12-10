@@ -80,7 +80,7 @@ export function toLiteral(v, pad = "") {
  * components it is nested in, the props written in the file as editable controls, and the other props it supports.
  * Editing writes to the HTML file through `api`.
  */
-export function createPropsPanel({ api, getScreens = () => [], onUse, onComment, onStructure, onDelete, onDuplicate, onAddItem, onCopyUu5 }) {
+export function createPropsPanel({ api, getScreens = () => [], onUse, onComment, onStructure, onDelete, onDuplicate, onAddItem, onCopyUu5, onRestrict }) {
   let pick = null, info = null, ordinals = [], level = 0, useSub = false;
   const root = $("insp-comp");
 
@@ -380,6 +380,16 @@ export function createPropsPanel({ api, getScreens = () => [], onUse, onComment,
     $("insp-delete").hidden = !onDelete; $("insp-delete").textContent = isItem ? "Delete item" : "Delete component";
     $("insp-duplicate").hidden = !onDuplicate; $("insp-duplicate").textContent = isItem ? "Duplicate item" : "Duplicate component";
     $("insp-additem").hidden = !onAddItem || !isItem;
+    // a section behind authorization: the button says for whom when the component is marked (or is the only content of a marked wrapper)
+    const ax = $("insp-access"), rx = $("insp-rx"), rxFor = $("insp-rxfor");
+    ax.hidden = !onRestrict || isItem || !api.restrictedOf; rx.checked = false; rxFor.value = ""; $("insp-rxfor-f").hidden = true;
+    if (!ax.hidden) {
+      const shown = pick;
+      api.restrictedOf(pick.file, ordinals[0]).then((r) => {
+        if (pick !== shown || !r || r.error) return;
+        rx.checked = true; rxFor.value = r.access ?? ""; $("insp-rxfor-f").hidden = false;
+      }).catch(() => {});
+    }
     const subLine = info.element.item ? `Item ${info.element.item.index + 1} of ${info.element.item.prop} in ${names[0]}` : "";
     $("insp-text").textContent = subLine || (level === 0 && pick.text ? `“${pick.text}”` : "");
     const d = info.doc;
@@ -434,6 +444,10 @@ export function createPropsPanel({ api, getScreens = () => [], onUse, onComment,
   const targetOf = () => ({ file: pick.file, ordinal: ordinals[0], name: info.element.name, sub: info.element.item ? { prop: info.element.item.prop, index: info.element.item.index } : null, ownerName: pick.fullNames?.[0] ?? info.chain?.[0]?.name ?? null });
   $("insp-duplicate").onclick = () => pick && info && onDuplicate?.(targetOf());
   $("insp-delete").onclick = () => pick && info && onDelete?.(targetOf());
+  // restricted access as in the sitemap: the flag marks or opens the section at once, for whom is saved when the field is left (or on Enter)
+  $("insp-rx").onchange = (e) => { if (!pick || !info) return; $("insp-rxfor-f").hidden = !e.target.checked; onRestrict?.({ ...targetOf(), access: e.target.checked ? $("insp-rxfor").value.trim() : null }); if (e.target.checked) $("insp-rxfor").focus(); };
+  $("insp-rxfor").onchange = (e) => pick && info && $("insp-rx").checked && onRestrict?.({ ...targetOf(), access: e.target.value.trim() });
+  $("insp-rxfor").onkeydown = (e) => { if (e.key === "Enter") e.target.blur(); };
   $("insp-additem").onclick = () => pick && info && info.element.item && onAddItem?.(targetOf());
   $("insp-uu5").onclick = () => pick && info && onCopyUu5?.(targetOf());
   $("insp-comment").onclick = () => pick && info && onComment?.({ file: pick.file, name: info.element.name, text: pick.text ? String(pick.text).slice(0, 80) : "", ordinal: info.element.ordinal });

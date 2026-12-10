@@ -23,3 +23,22 @@ export function flowLayout(items, groups = [], { gap = 120, rowGap = 270, rowExt
   }
   return out;
 }
+
+/**
+ * Screens that lie on top of another one (more than half of the smaller one covered), as a saved layout can have them:
+ * each such screen, after the first of the stack, is moved to the right of all the screens. `rects`: { file: { x, y, w, h } },
+ * in the order the screens were put on the canvas. Returns [[file, x, y]] for the screens to move (none when nothing overlaps).
+ */
+export function unstack(rects, { gap = 120 } = {}) {
+  const list = Object.entries(rects), placed = [], moves = [];
+  let right = Math.max(-gap, ...list.map(([, r]) => r.x + r.w));
+  const covered = (a, b) => {
+    const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    return w > 0 && h > 0 && w * h > 0.5 * Math.min(a.w * a.h, b.w * b.h);
+  };
+  for (const [file, r] of list) {
+    if (placed.some((p) => covered(p, r))) { const x = right + gap; moves.push([file, x, r.y]); placed.push({ ...r, x }); right = x + r.w; }
+    else placed.push(r);
+  }
+  return moves;
+}

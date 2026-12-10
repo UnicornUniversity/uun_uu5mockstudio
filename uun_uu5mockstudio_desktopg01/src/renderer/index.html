@@ -54,6 +54,11 @@
         <div id="insp-props"></div>
         <select id="insp-add" aria-label="Add prop"></select>
         <p id="insp-err" class="err"></p>
+        <div id="insp-access" hidden>
+          <h5>Access</h5>
+          <label class="sm-f sm-flag" title="The section is behind authorization: only signed-in users (or some of them) see it. The screen shows it with an amber frame and a lock; Copy as uu5String leaves the mark out"><input type="checkbox" id="insp-rx" /><span>Restricted access</span></label>
+          <label class="sm-f" id="insp-rxfor-f" hidden>For whom<input type="text" id="insp-rxfor" maxlength="160" placeholder="e.g. teachers only (empty: all signed-in users)" /></label>
+        </div>
         <button id="insp-use">Use in chat</button>
         <button id="insp-comment" type="button" title="Write a comment about this component for the people who work on the project">Comment on this</button>
         <button id="insp-uu5" type="button" title="Copy this component (or all marked ones) as uu5String, ready to paste into a document">Copy as uu5String</button>

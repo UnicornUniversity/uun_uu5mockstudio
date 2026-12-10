@@ -1249,3 +1249,65 @@ export function duplicateElements(html, ordinals) {
   }
   return { html: cur, copies, failed };
 }
+
+/** The wrapper that marks a section of a screen as behind authorization (see restricted.mjs). */
+const RESTRICTED = "data-uu5mock-restricted";
+const restrictedOf = (e) => (e?.name === "div" ? e.attrs.find((a) => a.name === RESTRICTED) : null);
+
+/**
+ * The mark of a section behind authorization on the element `ordinal`, or on the wrapper it is the only child of.
+ * -> { ordinal, access } (access: for whom, "" when not said) or null when it is not marked.
+ */
+export function restrictedOfElement(html, ordinal) {
+  const els = parseElements(html), e = els[ordinal];
+  if (!e) return null;
+  const own = restrictedOf(e);
+  if (own) return { ordinal, access: String(own.value ?? "") };
+  const w = wrapperOf(html, ordinal);
+  return w ? { ordinal: w.id, access: String(restrictedOf(els[w.id]).value ?? "") } : null;
+}
+/** The restricted wrapper whose only child is the element `ordinal` (whitespace aside), from jsxLayout of the tagged file. */
+function wrapperOf(html, ordinal) {
+  const tagged = tagMv(html), L = jsxLayout(tagged), E = L.find((x) => x.id === ordinal), els = parseElements(html);
+  if (!E) return null;
+  const P = L.filter((x) => x.start < E.start && x.end > E.end && !x.selfClosing).sort((a, b) => b.start - a.start)[0];
+  if (!P || !restrictedOf(els[P.id])) return null;
+  const openEnd = tagged.indexOf(">", tagged.indexOf(`${MV}="${P.id}"`)) + 1;
+  return tagged.slice(openEnd, E.start).trim() === "" && tagged.slice(E.end, P.closeStart).trim() === "" ? { ...P, tagged } : null;
+}
+
+/**
+ * Marks the element `ordinal` as a section behind authorization (`access`: for whom, "" when not said), changes for whom on a marked one,
+ * or with `access` null takes the mark away (the wrapper goes, its content stays). The mark is a wrapper
+ * <div data-uu5mock-restricted="…"> around the element, or the element itself when it is such a div.
+ * -> { html, ordinal: of the wrapper (or of the element once unwrapped) } or { error }.
+ */
+export function setRestricted(html, ordinal, access) {
+  const els = parseElements(html), e = els[ordinal];
+  if (!e) return { error: "The component no longer exists in the file." };
+  const value = access == null ? null : String(access).trim().slice(0, 160);
+  const marked = restrictedOf(e) ? { id: ordinal } : wrapperOf(html, ordinal);
+  try {
+    if (marked && value !== null) return { html: setProp(html, marked.id, RESTRICTED, { type: "string", value }), ordinal: marked.id };
+    if (!marked && value === null) return { html, ordinal };
+    const tagged = tagMv(html), L = jsxLayout(tagged);
+    if (marked) { // unwrap: the content of the wrapper takes its place
+      const W = L.find((x) => x.id === marked.id), openEnd = tagged.indexOf(">", tagged.indexOf(`${MV}="${W.id}"`)) + 1;
+      const inner = tagged.slice(openEnd, W.closeStart).replace(/^\s*\n/, "").replace(/\n\s*$/, "");
+      const ind = lineOf(tagged, W.start, W.end).indent, innerInd = /^[ \t]*/.exec(inner)[0];
+      if (W.selfClosing || !inner.trim()) return { error: "The marked section is empty." };
+      const kids = L.filter((x) => x.start >= openEnd && x.end <= W.closeStart && !L.some((y) => y !== x && y.start >= openEnd && y.end <= W.closeStart && y.start <= x.start && y.end >= x.end));
+      if (kids.length > 1 && !W.viaChild) return { error: "The marked section holds more than one component and it is not a plain child in the JSX: take the mark away in the chat." };
+      const out = stripMv(tagged.slice(0, W.start) + shift(inner.trimStart(), innerInd, ind) + tagged.slice(W.end));
+      assertValid(out);
+      return { html: out, ordinal: W.id };
+    }
+    const E = L.find((x) => x.id === ordinal);
+    if (!E) return { error: "The component is not a JSX element written in the file." };
+    const ind = lineOf(tagged, E.start, E.end).indent, code = shift(tagged.slice(E.start, E.end), ind, ind + "  ");
+    const open = `<div ${attrSource(RESTRICTED, { type: "string", value })}>`;
+    const out = stripMv(tagged.slice(0, E.start) + `${open}\n${ind}  ${code}\n${ind}</div>` + tagged.slice(E.end));
+    assertValid(out);
+    return { html: out, ordinal };
+  } catch (err) { return { error: String(err.message) }; }
+}
