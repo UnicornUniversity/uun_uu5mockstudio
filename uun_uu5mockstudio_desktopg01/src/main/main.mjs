@@ -52,9 +52,10 @@ import { GUIDE_TEMPLATE, GUIDE_FILE, readGuide, writeGuide, saveSources, listSou
 import { createDocFetcher, adoptStaging, STAGING, serverSpec } from "./docFetcher.mjs";
 import { createPlus4uAuth } from "./plus4uAuth.mjs";
 import { CODEBASE, gitInstallUrl, checkCodebaseAccess, trustCodebaseHost, generateCodebaseKey, storeCodebaseKey } from "./codebaseAccess.mjs";
-import { OIDC } from "./plus4uOidc.mjs";
+import { OIDC, normalizeAudience } from "./plus4uOidc.mjs";
 import { createSignInRelay } from "./signInRelay.mjs";
 import { createProxySignIn } from "./proxySignIn.mjs";
+import { lendAppToken } from "./previewToken.mjs";
 import { createEbcClient } from "./ebcClient.mjs";
 import { parseArtifactUrl, readLink, linkProject, LINK_FILE } from "./mkArtifact.mjs";
 import { upload as uploadToArtifact, download as downloadFromArtifact, syncState, uploadedProjects, createFromArtifact } from "./mkSync.mjs";
@@ -673,6 +674,15 @@ app.whenReady().then(async () => {
     onWaiting: (p) => waiting("app", p?.on),
     onSignedIn: toFront,
   });
+  // The windows of the preview session cannot see the sign-in of the system browser (cookies of their own): the app lends them its token
+  // (previewToken.mjs). A kept token, else one renewed with a refresh token (no window); an application without one is not asked again for 5 minutes.
+  const lendMissed = new Map(), lendPending = new Map();
+  lendAppToken(session.fromPartition(PREVIEW_PARTITION), async (aud) => {
+    const kept = await plus4u.peekToken(aud);
+    if (kept || (lendMissed.get(aud) ?? 0) > Date.now()) return kept;
+    if (!lendPending.has(aud)) lendPending.set(aud, plus4u.tokenFor(aud).catch(() => { lendMissed.set(aud, Date.now() + 5 * 60 * 1000); return null; }).finally(() => lendPending.delete(aud)));
+    return lendPending.get(aud);
+  });
   ipcMain.handle("plus4u:cancelLogin", guard(() => { proxySignIn.cancel(); return plus4u.cancel(); }));
   ipcMain.handle("plus4u:reopenLogin", guard(async () => (proxySignIn.waiting() ? proxySignIn.reopen() : plus4u.reopen())));
   ipcMain.handle("plus4u:status", guard(() => plus4u.status()));
@@ -772,9 +782,15 @@ app.whenReady().then(async () => {
     await shell.trashItem(folder); return true;
   }));
   // The window shows the real page of the card: a Plus4U document or any other https page (a uuApp, a web site that needs a sign-in). A button in it ("Use this page as the picture") takes the picture from what the signed-in user sees: that replaces the picture of the card and the one the agent gets.
-  ipcMain.handle("docs:previewLogin", guard((_e, url) => new Promise((resolve) => {
+  ipcMain.handle("docs:previewLogin", guard(async (_e, url) => {
     const doc = parseLink(String(url ?? ""));
     if (!doc || !/^https:/i.test(doc.url)) throw new Error("Only an https page can be loaded with your access.");
+    // a uuApp of Plus4U: the window gets the app's token for it (signed in in the system browser, see previewToken.mjs); a cancelled sign-in
+    // still opens the window, where the person can sign in by hand
+    if (/^https:\/\/uuapp\.plus4u\.net\//i.test(doc.url) && normalizeAudience(doc.url)) { await plus4u.tokenFor(doc.url, { interactive: true }).catch(() => null); lendMissed.delete(normalizeAudience(doc.url)); }
+    return previewWindow(doc);
+  }));
+  const previewWindow = (doc) => new Promise((resolve) => {
     const home = docHome();
     const w = new BrowserWindow({ width: 1280, height: 900, webPreferences: { partition: PREVIEW_PARTITION } });
     w.setTitle("Sign in, open the page as it should look, then press “Use this page as the picture”");
@@ -805,7 +821,7 @@ app.whenReady().then(async () => {
     });
     w.on("closed", () => { clearInterval(timer); resolve(result); });
     w.loadURL(doc.url);
-  })));
+  });
   // A web site that shows its pages only to a signed-in user: the window opens it in the preview session, the user signs in and closes it; the hidden window
   // that reads the structure of the site (docs:structure) shares that session, so the next reading sees what the user sees.
   ipcMain.handle("docs:webLogin", guard((_e, url) => new Promise((resolve) => {

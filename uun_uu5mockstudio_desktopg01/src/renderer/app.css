@@ -1026,6 +1026,14 @@ body.catalog-dragging{-webkit-user-select:none;user-select:none}
 #dash-attachments .att.doc .doc-a{position:static;width:auto;height:auto;padding:3px 10px;border-radius:6px;border:1px solid var(--acc);background:var(--acc);color:#fff;font-size:12px;align-self:flex-start}
 #attachments .att.doc.loading .doc-t{color:var(--mute);font-weight:400}
 #dash-attachments .att.doc.loading .doc-t{color:var(--mute);font-weight:400}
+/* a card that is still working: accent frame, spinner, a running bar at the bottom */
+:is(#attachments,#dash-attachments) .att.doc.loading{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,var(--bg));overflow:hidden}
+:is(#attachments,#dash-attachments) .att.doc.loading .doc-busy{display:flex;align-items:flex-start;gap:7px;color:var(--fg)}
+:is(#attachments,#dash-attachments) .att.doc .doc-spin{flex:none;width:12px;height:12px;margin-top:2px;border:2px solid color-mix(in srgb,var(--acc) 25%,transparent);border-top-color:var(--acc);border-radius:50%;animation:sp .8s linear infinite}
+:is(#attachments,#dash-attachments) .att.doc .doc-bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:color-mix(in srgb,var(--acc) 18%,transparent);overflow:hidden}
+:is(#attachments,#dash-attachments) .att.doc .doc-bar::after{content:"";position:absolute;top:0;bottom:0;width:40%;background:var(--acc);border-radius:2px;animation:docbar 1.3s ease-in-out infinite}
+@keyframes docbar{from{left:-40%}to{left:100%}}
+@media (prefers-reduced-motion:reduce){:is(#attachments,#dash-attachments) .att.doc .doc-bar::after{animation:none;left:0;width:100%;opacity:.5}}
 .msg .atts.docs .docchip{border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:inherit;border-radius:8px;padding:3px 8px;font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 .docprev{position:fixed;inset:0;background:var(--scrim);display:grid;place-items:center;z-index:45;outline:none}
 .docprev .card{width:min(720px,92vw);max-height:84vh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}

@@ -113,7 +113,8 @@ export function createDocCards({ studio = window.studio, onChange = () => {}, to
     const remove = el("button", { type: "button", className: "x", textContent: "✕", title: "Remove the document", onclick: (e) => { e.stopPropagation(); cards = cards.filter((c) => c.id !== card.id); onChange(); } });
     const head = el("div", { className: "doc-k", textContent: card.kind === "web" ? card.host || kindLabel(card.kind) : kindLabel(card.kind) });
     const d = el("div", { className: `att doc ${card.state}`, title: card.url }, remove, head);
-    if (card.state === "loading") d.append(el("div", { className: "doc-t", textContent: card.waitLogin ? "Waiting for the sign-in in the browser…" : card.kind === "web" ? "Opening and picturing the page…" : "Loading and picturing the document…" }));
+    // working: a spinner next to the text and a running bar along the bottom edge, so the card does not look finished
+    if (card.state === "loading") d.append(el("div", { className: "doc-t doc-busy" }, el("span", { className: "doc-spin", ariaHidden: "true" }), el("span", { textContent: card.waitLogin ? "Waiting for the sign-in in the browser…" : card.kind === "web" ? "Opening and picturing the page…" : "Loading and picturing the document…" })), el("div", { className: "doc-bar", ariaHidden: "true" }));
     else if (card.state === "ready") {
       if (card.thumb) d.append(el("img", { className: "doc-img", src: card.thumb, alt: card.title }));
       d.append(el("div", { className: "doc-t", textContent: card.title }), el("div", { className: "doc-s", textContent: card.kind === "web" ? "web page · click to view" : `${card.sections.length} section${card.sections.length === 1 ? "" : "s"}${card.images ? ` · ${card.images} picture${card.images === 1 ? "" : "s"}` : ""} · click to view` }));
