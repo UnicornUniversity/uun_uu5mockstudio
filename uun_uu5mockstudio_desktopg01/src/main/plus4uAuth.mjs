@@ -4,18 +4,36 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { OIDC, PEOPLE_BASE_URI, authorizeUrl, decodeJwt, imageType, identityOf, sessionOf, knownAudiences, normalizeAudience, pick, pkcePair, readCallback, remember, scopeFor } from "./plus4uOidc.mjs";
 
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const LOGIN_TIMEOUT = 5 * 60 * 1000, SILENT_TIMEOUT = 15 * 1000, SILENT_LOGIN_WAIT = 4000, REQUEST_TIMEOUT = 60 * 1000;
 const MAX_PHOTO = 5 * 1024 * 1024;
 
+/** The page the system browser shows when the sign-in has finished (or failed): it sends the person back to the app. */
+export function browserDonePage(appName, error = null) {
+  const head = error ? "The sign-in did not finish · Přihlášení se nedokončilo" : "Signed in to Plus4U · Přihlášeno do Plus4U";
+  const body = error ? esc(error) : `You can close this tab and return to ${esc(appName)}. · Tuto záložku můžete zavřít a vrátit se do ${esc(appName)}.`;
+  return `<!doctype html><meta charset=utf-8><title>${esc(appName)}</title><body style='font:15px system-ui;padding:40px;max-width:560px;margin:auto;color:#1f2430'>`
+    + `<h2 style='font-weight:600'>${head}</h2><p>${body}</p><script>setTimeout(()=>window.close(),1500)</script></body>`;
+}
+
 /**
- * The Plus4U sign-in of the app (see plus4uOidc.mjs): the sign-in page opens in an app window of the session `partition` (the one in which
+ * The Plus4U sign-in of the app (see plus4uOidc.mjs).
+ *
+ * With `openExternal` (the default way of the apps): the sign-in page opens in the system browser, as uuDevKit and the Plus4U MCP proxy do,
+ * and its answer comes to a small server at the loopback address. A person signed in to Plus4U in the browser passes without typing; else they
+ * sign in there. There is no silent sign-in then (the app cannot look into the browser without a tab): a kept token or a refresh token serves,
+ * else the browser opens. `onWaiting({ on, url })` tells the app that the browser waits for the person (the app shows it, with Cancel and Open
+ * again: `cancel()`, `reopen()`), `onSignedIn()` that the sign-in has finished (the app comes to the front).
+ *
+ * Without `openExternal`: the sign-in page opens in an app window of the session `partition` (the one in which
  * the user signs in for the pictures of documents, so an existing Plus4U sign-in is reused and nothing has to be typed). The tokens are kept
  * encrypted by the operating system (`safeStorage`) in `file`, never handed to the renderer.
  *
  * `BrowserWindow` and `session` are Electron's (injected, so the module has no Electron import). `fetch` can be replaced in tests.
  */
-export function createPlus4uAuth({ file, safeStorage, BrowserWindow, session, partition, fetch = globalThis.fetch, oidc = OIDC, parent, onChange = () => {} }) {
+export function createPlus4uAuth({ appName = "uu Studio", file, safeStorage, BrowserWindow, session, partition, fetch = globalThis.fetch, oidc = OIDC, parent, onChange = () => {}, openExternal = null, onWaiting = () => {}, onSignedIn = () => {} }) {
   let tokens = null; // [{ access, id, audiences, exp }]
+  let waiting = null; // the sign-in in the system browser: { url, cancel }
   let metadata = null;
   let pending = null; // one sign-in at a time
   const photos = new Map(); // uuIdentity -> data URL
@@ -48,8 +66,56 @@ export function createPlus4uAuth({ file, safeStorage, BrowserWindow, session, pa
     return (metadata = await res.json());
   }
 
+  /**
+   * The sign-in in the system browser: the sign-in page opens there, the code comes to the small server at the loopback address. `silent`
+   * cannot be done in a browser: it fails at once (silentFailed), so that the caller signs in interactively or says that a sign-in is needed.
+   */
+  function authorizeInBrowser({ scope, silent }) {
+    if (silent) return Promise.reject(Object.assign(new Error("No silent sign-in in the system browser."), { silentFailed: true }));
+    return new Promise((resolve, reject) => {
+      const { verifier, challenge } = pkcePair();
+      const state = randomBytes(12).toString("base64url");
+      let timer = null, done = false, redirectUri = "", url = "";
+      const finish = (err, value) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        setTimeout(() => { try { server.close(); } catch { /* not listening */ } }, 1000).unref?.(); // the page of the answer is sent first
+        if (waiting?.url === url) waiting = null;
+        try { onWaiting({ on: false }); } catch { /* the app is gone */ }
+        if (err) reject(err); else { try { onSignedIn(); } catch { /* the app is gone */ } resolve(value); }
+      };
+      const server = http.createServer((req, res) => {
+        const cb = readCallback(new URL(req.url ?? "/", redirectUri).toString(), redirectUri, state);
+        if (!cb || done) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }); res.end(done ? "This sign-in has already finished." : "Not found."); return; }
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+        res.end(browserDonePage(appName, cb.code ? null : cb.error));
+        if (cb.code) finish(null, { code: cb.code, verifier, redirectUri });
+        else finish(new Error(cb.error));
+      });
+      server.on("error", (e) => finish(new Error(`The sign-in could not start: ${e.message}`)));
+      server.listen(0, async () => {
+        try {
+          redirectUri = `http://localhost:${server.address().port}`;
+          const meta = await discovery();
+          url = authorizeUrl({ endpoint: meta.authorization_endpoint, clientId: oidc.clientId, redirectUri, scope, challenge, state });
+          waiting = { url, cancel: () => finish(Object.assign(new Error("The sign-in was cancelled."), { cancelled: true })) };
+          timer = setTimeout(() => finish(new Error("The sign-in took too long.")), LOGIN_TIMEOUT);
+          try { onWaiting({ on: true }); } catch { /* the app is gone */ }
+          await openExternal(url);
+        } catch (e) { finish(new Error(`The browser could not be opened for the sign-in: ${e?.message ?? e}`)); }
+      });
+    });
+  }
+
+  /** Cancels the sign-in that waits in the system browser (the app's Cancel). */
+  function cancel() { waiting?.cancel(); return true; }
+  /** Opens the sign-in page that waits in the system browser again (the tab was closed). */
+  async function reopen() { if (!waiting || !openExternal) return false; await openExternal(waiting.url); return true; }
+
   /** Waits for the code at the loopback address: from the window (the redirect is caught before it loads) or from the small server. */
   function authorize({ scope, silent }) {
+    if (openExternal) return authorizeInBrowser({ scope, silent });
     return new Promise((resolve, reject) => {
       const { verifier, challenge } = pkcePair();
       const state = randomBytes(12).toString("base64url");
@@ -71,7 +137,7 @@ export function createPlus4uAuth({ file, safeStorage, BrowserWindow, session, pa
       const server = http.createServer((req, res) => {
         const cb = readCallback(new URL(req.url ?? "/", redirectUri).toString(), redirectUri, state);
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-        res.end("<!doctype html><meta charset=utf-8><title>uu5Mock Studio</title><p style='font:15px system-ui;padding:24px'>You can close this window and return to uu5Mock Studio.</p>");
+        res.end(`<!doctype html><meta charset=utf-8><title>${esc(appName)}</title><p style='font:15px system-ui;padding:24px'>You can close this window and return to ${esc(appName)}.</p>`);
         handle(cb);
       });
       server.on("error", (e) => finish(new Error(`The sign-in could not start: ${e.message}`)));
@@ -172,7 +238,7 @@ export function createPlus4uAuth({ file, safeStorage, BrowserWindow, session, pa
     try { got = [await run(audiences, silent)]; } catch (e) {
       if (!e.scopeRejected || audiences.length < 2) throw e;
       got = [];
-      for (const [i, a] of audiences.entries()) got.push(await run([a], silent || i > 0));
+      for (const [i, a] of audiences.entries()) got.push(await run([a], silent || (i > 0 && !openExternal))); // the browser passes by itself after the first
     }
     let list = await load();
     for (const t of got) list = remember(list, t);
@@ -262,15 +328,19 @@ export function createPlus4uAuth({ file, safeStorage, BrowserWindow, session, pa
     return url;
   }
 
-  /** Forgets the tokens and signs out of Plus4U in the window session too (else the next sign-in would pass without asking). */
+  /**
+   * Forgets the tokens and signs out of Plus4U in the window session too (else the next sign-in would pass without asking). The sign-in of the
+   * system browser stays: the app has no way into it.
+   */
   async function logout() {
+    cancel();
     tokens = [];
     photos.clear();
     queueMicrotask(onChange);
     await rm(file, { force: true });
-    try { await session.fromPartition(partition).clearStorageData({ origin: new URL(oidc.issuer).origin }); } catch { /* nothing to clear */ }
+    if (session && partition) try { await session.fromPartition(partition).clearStorageData({ origin: new URL(oidc.issuer).origin }); } catch { /* nothing to clear */ }
     return { signedIn: false };
   }
 
-  return { login, logout, status, photo, tokenFor, peekToken, relay };
+  return { login, logout, status, photo, tokenFor, peekToken, relay, cancel, reopen, mode: openExternal ? "browser" : "window" };
 }

@@ -1,6 +1,6 @@
 /**
  * The Plus4U account button (dashboard header next to New Project, and the project toolbar). Signed out: a person icon, a click signs in
- * (the sign-in window of Plus4U). Signed in: the photo of the person (personalCard/loadPhoto, loaded by the main process), else the initials;
+ * (the Plus4U sign-in opens in the system browser, see signInWait.js). Signed in: the photo of the person (personalCard/loadPhoto, loaded by the main process), else the initials;
  * a click opens a small menu with the name, the uuIdentity and Sign out. Signed in means a usable token: when the last one expires the button
  * goes back to the signed-out look by itself (its title says the sign-in expired) and a click signs in again. It looks again whenever the
  * main process says the sign-in changed (a sign-in started by Upload, the lock, a publish …); `onStatus(st)` tells the rest of the app, which

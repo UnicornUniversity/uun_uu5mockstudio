@@ -57,6 +57,7 @@ import { openSitePicker } from "./sitePicker.js";
 import { structureContext } from "./siteStructure.js";
 import { addDialogClose, escapeTarget } from "./dialogChrome.js";
 import { createAccountButton } from "./accountButton.js";
+import { createSignInWait } from "./signInWait.js";
 import { createPlus4uSync } from "./plus4uSync.js";
 import { createPlus4uBar, ICONS } from "./plus4uBar.js";
 
@@ -2691,6 +2692,7 @@ const p4uLocalSoon = () => { clearTimeout(p4uTimer); p4uTimer = setTimeout(() =>
 setInterval(() => { if (project && !document.hidden) plus4uBar.refresh({ remote: true }); }, 5 * 60 * 1000);
 if (project) plus4uBar.refresh({ remote: true }); // a project opened before the bar existed
 window.studio.onPlus4uChanged?.(() => { if (project) plus4uBar.refresh({ remote: true }); }); // signed in or out: the lock and the remote dot may change
+createSignInWait(); // the strip shown while the Plus4U sign-in waits in the system browser
 const account = createAccountButton({ buttons: [$("dash-acct"), $("acctbtn")], toast: (msg, o) => toast(msg, o), dismissMenus, onStatus: (st) => { p4uOn = Boolean(st?.signedIn); plus4uBar.setEnabled(p4uOn); dashboard.setPlus4u(p4uOn); } });
 $("projbtn").onclick = async (e) => {
   e.stopPropagation(); const m = $("projmenu");

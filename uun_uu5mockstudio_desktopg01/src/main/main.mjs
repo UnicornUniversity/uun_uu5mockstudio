@@ -664,9 +664,20 @@ app.whenReady().then(async () => {
   // the pictures of documents are made in a session of their own (cookies kept between runs) in which the user can sign in to Plus4U (docs:previewLogin):
   // the data and pictures that need a signed-in user (business cards, files of the document) then load as in the browser. The token of the MCP proxy is not used for it.
   const PREVIEW_PARTITION = "persist:plus4u-preview";
-  // The Plus4U sign-in of the app (the account button in the header): its own OIDC token for the uuApps it calls (photo of the person, later the
-  // attachments of uuManagementKit). The sign-in page opens in the preview session, so a Plus4U sign-in made there is reused.
-  const plus4u = createPlus4uAuth({ file: path.join(app.getPath("userData"), "plus4u-token.bin"), safeStorage, BrowserWindow, session, partition: PREVIEW_PARTITION, parent: () => win, onChange: () => emit("plus4u:changed") });
+  // The Plus4U sign-in of the app (the account button in the header): its own OIDC token for the uuApps it calls (photo of the person, the
+  // attachments of uuManagementKit, …). As in uuCourseKit Studio (plus4uAuth of uuStudio core): the sign-in page opens in the system browser and
+  // its answer comes to a loopback address, so an existing Plus4U sign-in in the browser passes without typing (and MFA works as on the web).
+  // While the browser waits for the person, the window shows a strip with Open again and Cancel (plus4u:browser).
+  const plus4u = createPlus4uAuth({
+    appName: "uu5Mock Studio",
+    file: path.join(app.getPath("userData"), "plus4u-token.bin"), safeStorage, BrowserWindow, session, partition: PREVIEW_PARTITION, parent: () => win,
+    onChange: () => emit("plus4u:changed"),
+    openExternal: (url) => shell.openExternal(url),
+    onWaiting: (p) => emit("plus4u:browser", p),
+    onSignedIn: () => { if (win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); if (process.platform === "darwin") app.focus({ steal: true }); },
+  });
+  ipcMain.handle("plus4u:cancelLogin", guard(() => plus4u.cancel()));
+  ipcMain.handle("plus4u:reopenLogin", guard(() => plus4u.reopen()));
   ipcMain.handle("plus4u:status", guard(() => plus4u.status()));
   ipcMain.handle("plus4u:login", guard(async () => { await plus4u.login(); return plus4u.status(); }));
   ipcMain.handle("plus4u:logout", guard(() => plus4u.logout()));
