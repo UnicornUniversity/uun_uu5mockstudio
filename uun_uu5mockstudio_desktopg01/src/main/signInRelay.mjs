@@ -5,13 +5,12 @@ import { chmod, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 /**
- * One Plus4U sign-in for the app and the Plus4U MCP proxy (`uu_aichat_mcputilityg01`, which reads the documents).
+ * The sign-in of the Plus4U MCP proxy (`uu_aichat_mcputilityg01`, which reads the documents), seen by the app.
  *
  * The proxy signs in on its own: it opens the sign-in page with `open` (macOS) or `xdg-open` (Linux) found on its PATH, in the system browser,
- * and keeps its token in the keychain. The app's account button had no idea of that sign-in, and the proxy none of the app's. The relay puts
- * a small `open` / `xdg-open` of its own first on the proxy's PATH: a Plus4U sign-in page is handed to the app (`onUrl`), which opens it in
- * its sign-in window (the session where the app signs in too), so one sign-in serves both. Any other address goes to the real opener.
- * Windows (`cmd /c start`) is left as it is.
+ * and keeps its token in the keychain. The relay puts a small `open` / `xdg-open` of its own first on the proxy's PATH: a Plus4U sign-in
+ * page is handed to the app (`onUrl`), which opens it in the system browser too, but knows that it waits (the strip with Open again and
+ * Cancel, see proxySignIn.mjs). Any other address goes to the real opener. Windows (`cmd /c start`) is left as it is.
  */
 
 /** Whether `url` is a sign-in page of Plus4U whose answer goes to a loopback address (the proxy's): then the app may open it. */
@@ -26,7 +25,7 @@ export function isRelayable(url, issuer) {
 export function shimScript(real) {
   const fallback = real ? `exec "${real}" "$@"` : "exit 1";
   return `#!/bin/sh
-# uu5Mock Studio: a Plus4U sign-in page opens in the app's sign-in window (see src/main/signInRelay.mjs), anything else as usual.
+# uu5Mock Studio: a Plus4U sign-in page is handed to the app, which opens it in the browser (see src/main/signInRelay.mjs); anything else as usual.
 if [ -n "$STUDIO_SIGNIN_RELAY" ] && [ "$#" -eq 1 ]; then
   node -e 'fetch(process.env.STUDIO_SIGNIN_RELAY,{method:"POST",body:process.argv[1],signal:AbortSignal.timeout(5000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))' "$1" && exit 0
 fi

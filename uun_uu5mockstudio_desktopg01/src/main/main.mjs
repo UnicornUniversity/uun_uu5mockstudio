@@ -54,6 +54,7 @@ import { createPlus4uAuth } from "./plus4uAuth.mjs";
 import { CODEBASE, gitInstallUrl, checkCodebaseAccess, trustCodebaseHost, generateCodebaseKey, storeCodebaseKey } from "./codebaseAccess.mjs";
 import { OIDC } from "./plus4uOidc.mjs";
 import { createSignInRelay } from "./signInRelay.mjs";
+import { createProxySignIn } from "./proxySignIn.mjs";
 import { createEbcClient } from "./ebcClient.mjs";
 import { parseArtifactUrl, readLink, linkProject, LINK_FILE } from "./mkArtifact.mjs";
 import { upload as uploadToArtifact, download as downloadFromArtifact, syncState, uploadedProjects, createFromArtifact } from "./mkSync.mjs";
@@ -637,24 +638,15 @@ app.whenReady().then(async () => {
   ipcMain.handle("attachments:save", guard((_e, items) => saveAttachments(dir(), items)));
   ipcMain.handle("assets:save", guard((_e, items) => saveAssets(dir(), items)));
   // Documents of Plus4U (uuBookKit pages, uuManagementKit ECC documents) pasted into the chat: read once through the MCP proxy, kept as a snapshot in the project
-  // One Plus4U sign-in for the app and the proxy (signInRelay.mjs): the proxy's sign-in page opens in the app's sign-in window, so the
-  // sign-in of a document card signs the app in too, and a proxy without a token is signed in quietly while the app is signed in.
-  let proxyLoginSilent = false;
-  const appQuietLogin = () => plus4u.status().then((st) => (st.signedIn ? null : plus4u.login({ silent: true }))).catch(() => {});
+  // The proxy signs in on its own (its own token), in the system browser as the app does (proxySignIn.mjs): the relay (signInRelay.mjs) hands
+  // its sign-in page to the app, which opens it in the browser and shows the same waiting strip (Open again, Cancel) as for its own sign-in.
+  // A Plus4U sign-in already made in the browser lets either of them pass without typing.
   const relayReady = createSignInRelay({
     dir: path.join(app.getPath("userData"), "signin-relay"), issuer: OIDC.issuer,
-    onUrl: (url) => {
-      const silent = proxyLoginSilent;
-      plus4u.relay(url, { silent }).then(() => { if (!silent) appQuietLogin(); }, (e) => { if (!e.cancelled && !e.silentFailed) console.warn(`[plus4u] proxy sign-in: ${e.message}`); });
-    },
-  }).catch((e) => { console.warn(`[plus4u] no shared sign-in: ${e.message}`); return null; });
+    onUrl: (url) => { proxySignIn.open(url).catch((e) => console.warn(`[plus4u] proxy sign-in: ${e.message}`)); },
+  }).catch((e) => { console.warn(`[plus4u] no relay of the proxy sign-in: ${e.message}`); return null; });
   const docFetcher = createDocFetcher({
     spec: async (kind) => { const s = await serverSpec(kind); const r = await relayReady; return s.error || !r ? s : { ...s, env: { ...s.env, ...r.env(s.env.PATH) } }; },
-    quietLogin: async (_kind, login) => {
-      if (!(await relayReady) || !(await plus4u.status()).signedIn) return false;
-      proxyLoginSilent = true;
-      try { return Boolean((await login())?.ok); } finally { proxyLoginSilent = false; }
-    },
   });
   app.on("will-quit", () => { docFetcher.close(); relayReady.then((r) => r?.close()); });
   /**
@@ -668,16 +660,21 @@ app.whenReady().then(async () => {
   // attachments of uuManagementKit, …). As in uuCourseKit Studio (plus4uAuth of uuStudio core): the sign-in page opens in the system browser and
   // its answer comes to a loopback address, so an existing Plus4U sign-in in the browser passes without typing (and MFA works as on the web).
   // While the browser waits for the person, the window shows a strip with Open again and Cancel (plus4u:browser).
+  // one waiting strip for both sign-ins in the browser (the app's and the proxy's): shown while either waits
+  const browserWaits = { app: false, proxy: false };
+  const waiting = (who, on) => { browserWaits[who] = Boolean(on); emit("plus4u:browser", { on: browserWaits.app || browserWaits.proxy }); };
+  const toFront = () => { if (win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); if (process.platform === "darwin") app.focus({ steal: true }); };
+  const proxySignIn = createProxySignIn({ openExternal: (url) => shell.openExternal(url), onWaiting: (p) => waiting("proxy", p?.on), onDone: toFront });
   const plus4u = createPlus4uAuth({
     appName: "uu5Mock Studio",
     file: path.join(app.getPath("userData"), "plus4u-token.bin"), safeStorage, BrowserWindow, session, partition: PREVIEW_PARTITION, parent: () => win,
     onChange: () => emit("plus4u:changed"),
     openExternal: (url) => shell.openExternal(url),
-    onWaiting: (p) => emit("plus4u:browser", p),
-    onSignedIn: () => { if (win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); if (process.platform === "darwin") app.focus({ steal: true }); },
+    onWaiting: (p) => waiting("app", p?.on),
+    onSignedIn: toFront,
   });
-  ipcMain.handle("plus4u:cancelLogin", guard(() => plus4u.cancel()));
-  ipcMain.handle("plus4u:reopenLogin", guard(() => plus4u.reopen()));
+  ipcMain.handle("plus4u:cancelLogin", guard(() => { proxySignIn.cancel(); return plus4u.cancel(); }));
+  ipcMain.handle("plus4u:reopenLogin", guard(async () => (proxySignIn.waiting() ? proxySignIn.reopen() : plus4u.reopen())));
   ipcMain.handle("plus4u:status", guard(() => plus4u.status()));
   ipcMain.handle("plus4u:login", guard(async () => { await plus4u.login(); return plus4u.status(); }));
   ipcMain.handle("plus4u:logout", guard(() => plus4u.logout()));
@@ -739,7 +736,7 @@ app.whenReady().then(async () => {
   ipcMain.handle("plus4u:pages", async (_e, url) => { try { return await listDocPages(dir(), mkTool, str(url)); } catch (e) { return loginCode(e); } });
   ipcMain.handle("plus4u:publishTargets", guard((_e, item) => publishTargets(dir(), { screen: str(item?.screen), sitemap: Boolean(item?.sitemap) })));
   ipcMain.handle("plus4u:publish", async (_e, o) => { try { return await publishToPage(dir(), mkTool, { screen: str(o?.screen), sitemap: Boolean(o?.sitemap), content: String(o?.content ?? ""), documentUrl: str(o?.documentUrl), documentName: str(o?.documentName), pageOid: str(o?.pageOid), newPageName: str(o?.newPageName), quick: Boolean(o?.quick) }); } catch (e) { return loginCode(e); } });
-  ipcMain.handle("plus4u:docsLogin", guard(async (_e, url) => { const u = str(url) ?? (await readLink(dir()))?.url; if (!u) throw new Error("Choose a document first."); const r = await docFetcher.loginFor(u); if (r?.ok) appQuietLogin(); return r; }));
+  ipcMain.handle("plus4u:docsLogin", guard(async (_e, url) => { const u = str(url) ?? (await readLink(dir()))?.url; if (!u) throw new Error("Choose a document first."); return docFetcher.loginFor(u); }));
   ipcMain.handle("plus4u:openPage", guard(async (_e, documentUrl, pageOid) => { const p = parseArtifactUrl(String(documentUrl ?? "")); if (!p) throw new Error("Unknown document."); await shell.openExternal(pageUrl(p.url, String(pageOid))); return true; }));
   ipcMain.handle("plus4u:openArtifact", guard(async () => { const l = await readLink(dir()); if (!l || !/^https:\/\//.test(l.url)) throw new Error("The project is not linked to a Plus4U artifact."); await shell.openExternal(l.url); return true; }));
   // debugging only: a POST uuCmd of the artifact at `url` with `dtoIn` exactly as given (used with an empty dtoIn to learn what a command needs)
@@ -774,13 +771,13 @@ app.whenReady().then(async () => {
     if (!folder || !fs.existsSync(folder)) throw new Error("The frame is already gone.");
     await shell.trashItem(folder); return true;
   }));
-  // The window shows the real page of the document. A button in it ("Use this page as the picture") takes the picture from what the signed-in user sees: that replaces the picture of the card and the one the agent gets.
+  // The window shows the real page of the card: a Plus4U document or any other https page (a uuApp, a web site that needs a sign-in). A button in it ("Use this page as the picture") takes the picture from what the signed-in user sees: that replaces the picture of the card and the one the agent gets.
   ipcMain.handle("docs:previewLogin", guard((_e, url) => new Promise((resolve) => {
-    const doc = parseDocUrl(String(url ?? ""));
-    if (!doc || !/^https:\/\/uuapp\.plus4u\.net\//.test(doc.url)) throw new Error("This is not a link to a Plus4U document.");
+    const doc = parseLink(String(url ?? ""));
+    if (!doc || !/^https:/i.test(doc.url)) throw new Error("Only an https page can be loaded with your access.");
     const home = docHome();
-    const w = new BrowserWindow({ width: 1280, height: 900, title: "Plus4U: sign in, open the page the way it should look, then press “Use this page as the picture”", webPreferences: { partition: PREVIEW_PARTITION } });
-    w.setTitle("Plus4U: sign in, open the page as it should look, then press “Use this page as the picture”");
+    const w = new BrowserWindow({ width: 1280, height: 900, webPreferences: { partition: PREVIEW_PARTITION } });
+    w.setTitle("Sign in, open the page as it should look, then press “Use this page as the picture”");
     w.webContents.on("page-title-updated", (e) => e.preventDefault());
     w.webContents.setWindowOpenHandler(({ url: u }) => { if (/^https:\/\//.test(u)) w.loadURL(u); return { action: "deny" }; });
     const BUTTON = `(() => { if (document.getElementById("__uu5mock_cap")) return; const b = document.createElement("button"); b.id = "__uu5mock_cap"; b.textContent = "Use this page as the picture"; b.style.cssText = "position:fixed;z-index:2147483647;right:16px;bottom:16px;padding:10px 16px;border-radius:10px;border:0;background:#1976d2;color:#fff;font:600 14px system-ui;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer"; b.onclick = () => console.log("__uu5mock_capture__"); document.documentElement.append(b); })()`;
@@ -1060,7 +1057,7 @@ app.whenReady().then(async () => {
       return await pictureOf(w.webContents);
     } finally { w.destroy(); }
   };
-  ipcMain.handle("docs:login", guard(async (_e, url) => { const r = await docFetcher.loginFor(String(url ?? "")); if (r?.ok) appQuietLogin(); return r; }));
+  ipcMain.handle("docs:login", guard(async (_e, url) => { return docFetcher.loginFor(String(url ?? "")); }));
   // on the dashboard no project is open: the documents are read into a hidden staging folder and moved into the project made for them (docs:adopt)
   const docHome = () => (current ? { name: current, dir: projects.dirOf(current) } : { name: STAGING, dir: path.join(root, STAGING) });
   fs.promises.rm(path.join(root, STAGING), { recursive: true, force: true }).catch(() => {}); // what an earlier run left behind

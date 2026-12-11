@@ -3,7 +3,7 @@
  * a chip with the name of the document and one dot: orange = someone uploaded a newer version, blue = your changes are not uploaded (orange
  * wins); a spinner instead of the document icon while it syncs. The chip opens the menu: Upload and Download first (each says where it
  * stands), then open in Plus4U, publish a screen / the sitemap, link another, unlink. The remote check runs only with a kept token (it never
- * opens a sign-in window); without one, Download offers to sign in. The actions themselves are those of plus4uSync.js (`sync.run`).
+ * opens the sign-in in the browser); without one, Download offers to sign in. The actions themselves are those of plus4uSync.js (`sync.run`).
  */
 const svg = (d) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 export const ICONS = {
