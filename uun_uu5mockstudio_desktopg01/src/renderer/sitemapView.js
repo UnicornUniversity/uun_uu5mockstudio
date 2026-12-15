@@ -24,7 +24,7 @@ const IC = {
 
 /**
  * The sitemap as a map: the root on the left, the pages to the right, and below it a small editor of the selected page.
- * `sm` = { root }; `opts` = { sel: path | null, isScreen(file), onSelect(path | null, multi) (Shift / ⌘ / Ctrl + click adds or removes a page; a click on the selected page or on the empty map deselects), sels (all selected pages), onBulk(sitemap) (a change to all selected pages), onChange(sitemap, path), onOpen(file), onCreate({ node, path, file, where }), onCreateMany([{ node, path, where }]) (the selected pages, at most 8), pins (Map: id of a page -> the numbers of its annotations, "1,3"; MAP_ID for the whole map), annotating (a click on a page annotates it, a click on the empty map annotates the whole map), onAnnotate([{ node, path, where }], anchor()) (a note on the page(s) for the next message), onAnnotateMap(anchor()) (a note on the whole map), collapsed (Set of ids of the folded pages), onToggle(id), links: { on, edges, screens, onToggle(), onAdd(file) } (the real links of the screens over the map) }.
+ * `sm` = { root }; `opts` = { sel: path | null, isScreen(file), onSelect(path | null, multi) (Shift / ⌘ / Ctrl + click adds or removes a page; a click on the selected page or on the empty map deselects), sels (all selected pages), onBulk(sitemap) (a change to all selected pages), onChange(sitemap, path), onOpen(file), onCreate({ node, path, file, where }), onCreateMany([{ node, path, where }]) (the selected pages, at most 8), pins (Map: id of a page -> the numbers of its annotations, "1,3"; MAP_ID for the whole map), annotating (a click on a page annotates it, a click on the empty map annotates the whole map), onAnnotate([{ node, path, where }], anchor()) (a note on the page(s) for the next message), onAnnotateMap(anchor()) (a note on the whole map), toChat: { over(x, y) -> bool (the pointer of a dragged page is over the chat; it shows so; over(null) hides it), drop([{ node, path, where }]) (the page(s) are linked in the message being written) }, collapsed (Set of ids of the folded pages), onToggle(id), links: { on, edges, screens, onToggle(), onAdd(file) } (the real links of the screens over the map) }.
  * A node with `ref` is a link: the same page as its original, shown at one more place (dashed, ↪); it shows the original's name, type, screen and approval,
  * and a change of them changes the original (sitemap.js updateNode). `onReveal(id)` shows a page: "Go to the original" unfolds the branches above it and scrolls to it. ⌥ + drag, or "Also show under…", puts a link to a page somewhere else.
  */
@@ -48,7 +48,7 @@ export function centerInMap(b) {
 }
 
 export function renderSitemap(sm, opts) {
-  const { sel, sels = sel ? [sel] : [], isScreen = () => false, onSelect, onChange, onBulk, onOpen, onCreate, onCreateMany, links, collapsed = new Set(), onToggle, pins = new Map(), annotating = false, onAnnotate, onAnnotateMap } = opts;
+  const { sel, sels = sel ? [sel] : [], isScreen = () => false, onSelect, onChange, onBulk, onOpen, onCreate, onCreateMany, links, collapsed = new Set(), onToggle, pins = new Map(), annotating = false, onAnnotate, onAnnotateMap, toChat } = opts;
   const picked = (path) => sels.some((p) => same(p, path));
   const kind = kindOf(sm), TYPE_LABEL = typeLabels(kind), TYPES = typesFor(sm), portal = kind === "portal";
   const word = (t) => typeShort(kind, t).toLowerCase(); // "page", "portal", "sheet", "section"
@@ -108,10 +108,12 @@ export function renderSitemap(sm, opts) {
     menu.style.left = `${Math.max(6, Math.min(x, innerWidth - w - 6))}px`; menu.style.top = `${Math.max(6, Math.min(y, innerHeight - h - 6))}px`;
     document.addEventListener("pointerdown", away, true); filter.focus();
   };
+  /** The pages at `paths` as the message sees them: a link stands for its original, each page once. */
+  const pagesOf = (paths) => { const seen = new Set(); return paths.map((p) => { const n = getNode(sm, p), o = resolveNode(sm, n), op = n?.ref ? pathOfId(sm, n.ref) ?? p : p; return { node: o, path: op, where: pathTitles(sm, op) }; }).filter((x) => x.node && !seen.has(x.node.id) && seen.add(x.node.id)); };
   /** The page(s) get a note for the next message; the popover stands at the (last) page, found again after a repaint of the map. */
   const annotate = (paths) => {
     // a link stands for its original: the note is on that page (its numbers show at every place where it is shown); each page once
-    const seen = new Set(), list = paths.map((p) => { const n = getNode(sm, p), o = resolveNode(sm, n), op = n?.ref ? pathOfId(sm, n.ref) ?? p : p; return { node: o, path: op, where: pathTitles(sm, op), at: n }; }).filter((x) => x.node && !seen.has(x.node.id) && seen.add(x.node.id)).map(({ node, path, where }) => ({ node, path, where })); if (!list.length) return;
+    const list = pagesOf(paths); if (!list.length) return;
     const last = getNode(sm, paths[paths.length - 1]), id = last?.id ?? list[list.length - 1].node.id; // the popover stands at the place clicked
     onAnnotate?.(list, () => { const b = document.querySelector(`.sm-node[data-id="${CSS.escape(id)}"]`); return b?.isConnected ? b.getBoundingClientRect() : null; });
   };
@@ -171,7 +173,10 @@ export function renderSitemap(sm, opts) {
   const clearDrop = () => root.querySelectorAll(".drop-before,.drop-after,.drop-inside").forEach((x) => x.classList.remove("drop-before", "drop-after", "drop-inside"));
   const dropWhere = (b, y) => { const r = b.getBoundingClientRect(), f = (y - r.top) / (r.height || 1); return f < 0.28 ? "before" : f > 0.72 ? "after" : "inside"; };
   function startDrag(e, b, n, path) {
-    const sx = e.clientX, sy = e.clientY; let ghost = null, target = null, where = null, cancelled = false, linking = false;
+    const sx = e.clientX, sy = e.clientY; let ghost = null, target = null, where = null, cancelled = false, linking = false, chat = false;
+    const movable = path.length > 0 && Boolean(onChange) && !annotating; // the root, a read-only map and the Annotate mode: the page only goes to the chat
+    const many = picked(path) && sels.length > 1 ? sels : [path]; // a selected page drags all selected pages along into the chat
+    const chatLabel = () => (many.length > 1 ? `${many.length} pages into the message` : `${resolveNode(sm, n).title} into the message`);
     /** ⌥ + drag: a link to the page goes to the place (the page stays where it is); without ⌥ the page moves. */
     const linkAt = (tp, w) => (w === "inside" ? addRef(sm, path, tp) : tp.length ? addRef(sm, path, tp.slice(0, -1), tp[tp.length - 1] + (w === "after" ? 1 : 0)) : { sitemap: sm });
     const scroller = root.querySelector(".sm-scroll");
@@ -181,9 +186,11 @@ export function renderSitemap(sm, opts) {
         ghost = el("div", { className: "sm-ghost", textContent: n.title }); document.body.append(ghost); b.classList.add("dragging"); document.body.classList.add("sm-dragging");
       }
       ghost.style.left = `${ev.clientX + 12}px`; ghost.style.top = `${ev.clientY + 8}px`;
-      linking = ev.altKey; ghost.classList.toggle("link", linking); ghost.textContent = linking ? `↪ ${resolveNode(sm, n).title} (a link)` : n.title;
+      chat = Boolean(toChat?.over(ev.clientX, ev.clientY)); // over the chat: the page goes into the message being written
+      linking = !chat && ev.altKey; ghost.classList.toggle("link", linking); ghost.classList.toggle("chat", chat);
+      ghost.textContent = chat ? `＋ ${chatLabel()}` : linking ? `↪ ${resolveNode(sm, n).title} (a link)` : n.title;
       clearDrop(); target = null;
-      const t = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.(".sm-node");
+      const t = chat || !movable ? null : document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.(".sm-node");
       if (t && root.contains(t) && t.dataset.path) {
         const tp = JSON.parse(t.dataset.path), w = dropWhere(t, ev.clientY);
         if ((linking ? linkAt(tp, w) : relocateNode(sm, path, tp, w)).sitemap !== sm) { target = tp; where = w; t.classList.add(`drop-${w}`); }
@@ -192,8 +199,8 @@ export function renderSitemap(sm, opts) {
     };
     const end = (commit) => {
       document.removeEventListener("pointermove", move, true); document.removeEventListener("pointerup", up, true); document.removeEventListener("keydown", key, true);
-      ghost?.remove(); b.classList.remove("dragging"); document.body.classList.remove("sm-dragging"); clearDrop();
-      if (ghost) { justDragged = true; setTimeout(() => { justDragged = false; }, 0); if (commit && target && !cancelled) { const r = linking ? linkAt(target, where) : relocateNode(sm, path, target, where); if (r.sitemap !== sm && (linking || okToChange([n], "Move"))) onChange?.(r.sitemap, r.path); } }
+      ghost?.remove(); b.classList.remove("dragging"); document.body.classList.remove("sm-dragging"); clearDrop(); toChat?.over(null);
+      if (ghost) { justDragged = true; setTimeout(() => { justDragged = false; }, 0); if (commit && chat && !cancelled) { const list = pagesOf(many); if (list.length) toChat.drop(list); return; } if (commit && target && !cancelled) { const r = linking ? linkAt(target, where) : relocateNode(sm, path, target, where); if (r.sitemap !== sm && (linking || okToChange([n], "Move"))) onChange?.(r.sitemap, r.path); } }
     };
     const up = () => end(true), key = (ev) => { if (ev.key === "Escape") { cancelled = true; ev.stopPropagation(); end(false); } };
     document.addEventListener("pointermove", move, true); document.addEventListener("pointerup", up, true); document.addEventListener("keydown", key, true);
@@ -233,7 +240,7 @@ export function renderSitemap(sm, opts) {
     b.dataset.id = n.id; if (link) b.dataset.ref = n.ref;
     // drag and drop (with the pointer, not the HTML5 one that a button does not start reliably): the upper quarter of a page drops before it, the lower quarter after it, the middle inside it
     b.dataset.path = JSON.stringify(path);
-    if (path.length && onChange && !annotating) b.onpointerdown = (e) => { if (e.button === 0 && !e.target.closest(".sm-tgl")) startDrag(e, b, n, path); };
+    if ((path.length && onChange && !annotating) || toChat) b.onpointerdown = (e) => { if (e.button === 0 && !e.target.closest(".sm-tgl")) startDrag(e, b, n, path); };
     b.onclick = (e) => { if (justDragged) return; if (annotating && !e.target.closest(".sm-tgl,.sm-ap")) return annotate([path]); onSelect?.(path, e.shiftKey || e.metaKey || e.ctrlKey); }; // the Annotate mode: a click asks for a note
     b.ondblclick = (e) => { if (annotating || e.target.closest(".sm-tgl")) return; e.preventDefault(); getSelection()?.removeAllRanges(); renameNode(b, n, path); }; // double click: rename on the spot
     b.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); nodeMenu(e.clientX, e.clientY, n, path); }; // right click: the quick actions

@@ -11,7 +11,7 @@ const STATUS_TEXT = { draft: "draft", approved: "approved, building", built: "bu
 /**
  * The plans of the project (plans/*.md) as cards on the canvas, next to the screens: a card reads the plan (view mode) or edits its Markdown (edit mode).
  * The file is the truth: the card writes it on every change (after a short pause) and shows what changes in it from outside (the agent, an editor, the chat card).
- * `api` = { read(slug) -> { text }, write(slug, text) }; `ctx` = { adoptPlanMap(slug), saveSitemap(sitemap), restoreSitemap(), hasSitemap(), approve(slug), askAgent(slug, message, label), flowEdges() (the links between the screens), screens() (their file names), createScreen({ slug, node, file, where }), createScreens({ slug, items }), showDetail(name, host), docsDescribe(names), openScreen(file), isScreen(file), changed() (positions changed), getInset(), toggleAnnotate() (the Annotate mode), mapPins(scope) (id of a page -> number of its annotation), annotatePages({ scope, pages, anchor }) (a note for the next message), adoptComments(scope, notes) (old review comments of pages become annotations) }; a scope is "project" or the slug of a plan.
+ * `api` = { read(slug) -> { text }, write(slug, text) }; `ctx` = { adoptPlanMap(slug), saveSitemap(sitemap), restoreSitemap(), hasSitemap(), approve(slug), askAgent(slug, message, label), flowEdges() (the links between the screens), screens() (their file names), createScreen({ slug, node, file, where }), createScreens({ slug, items }), showDetail(name, host), docsDescribe(names), openScreen(file), isScreen(file), changed() (positions changed), getInset(), toggleAnnotate() (the Annotate mode), mapPins(scope) (id of a page -> number of its annotation), annotatePages({ scope, pages, anchor }) (a note for the next message), chatOver(x, y) (a page dragged over the chat: is it there, shows so; null hides it), linkPages({ scope, pages }) (pages dragged into the chat are linked in the message as [#n]), adoptComments(scope, notes) (old review comments of pages become annotations) }; a scope is "project" or the slug of a plan.
  */
 export function createPlanCards({ root, world, canvas, api, ctx }) {
   const cards = new Map(); // slug -> card state
@@ -248,6 +248,7 @@ export function createPlanCards({ root, world, canvas, api, ctx }) {
       pins: ctx.mapPins?.(scope) ?? new Map(), annotating: annotating && io.writable !== false,
       onAnnotateMap: ctx.annotatePages && io.writable !== false ? (anchor) => ctx.annotatePages({ scope, anchor, pages: [{ id: MAP_ID, title: "The whole map", type: "map", where: "the whole map" }] }) : undefined,
       onAnnotate: ctx.annotatePages && io.writable !== false ? (list, anchor) => ctx.annotatePages({ scope, anchor, pages: list.map(({ node, where }) => ({ id: node.id, title: node.title, type: node.type, ...(node.file ? { file: node.file } : {}), where })) }) : undefined,
+      toChat: ctx.chatOver && ctx.linkPages ? { over: ctx.chatOver, drop: (list) => ctx.linkPages({ scope, pages: list.map(({ node, where }) => ({ id: node.id, title: node.title, type: node.type, ...(node.file ? { file: node.file } : {}), where })) }) } : undefined,
       onCreate: ({ node, path, file, where }) => {
         if (node.file !== file) io.write(updateNode(sitemap, path, { file }));
         ctx.createScreen?.({ slug: io.slug, node, file, where });

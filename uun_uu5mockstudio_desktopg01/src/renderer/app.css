@@ -1864,7 +1864,7 @@ body.docview-on :is(#selbar,#selmenu){display:none!important} /* the bar of the 
 .sm-node.ref .sm-title{font-style:italic}
 .sm-reficon{flex:none;font-size:12px;color:var(--acc)}
 .sm-shared{flex:none;font-size:10px;font-weight:600;line-height:1;padding:2px 5px;border-radius:999px;color:var(--acc);background:color-mix(in srgb,var(--acc) 12%,transparent)}
-.sm-ghost.link{border-style:dashed;font-style:italic}
+.sm-ghost.link{border-style:dashed;font-style:italic}.sm-ghost.chat{background:var(--acc);color:#fff;border-color:var(--acc)}
 .sm-parpick{width:320px;max-height:min(420px,70vh)}
 .sm-parpick input[type=search]{margin:4px 6px 6px;font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
 .sm-parlist{overflow:auto;display:flex;flex-direction:column;min-height:0}

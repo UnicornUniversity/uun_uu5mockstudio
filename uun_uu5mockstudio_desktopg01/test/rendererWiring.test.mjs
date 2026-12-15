@@ -23,7 +23,17 @@ test("a link in the sitemap is annotated as its original, and its numbers show a
   const src = await readFile(new URL("../src/renderer/sitemapView.js", import.meta.url), "utf8");
   assert.match(src, /const pinOf = \(n\) => pins\.get\(n\.ref \?\? n\.id\)/);
   assert.match(src, /resolveNode\(sm, n\), op = n\?\.ref \? pathOfId\(sm, n\.ref\)/);
-  assert.match(src, /item\("Also show under…"/); assert.match(src, /linking = ev\.altKey/);
+  assert.match(src, /item\("Also show under…"/); assert.match(src, /linking = !chat && ev\.altKey/);
+});
+
+test("a page of the map dragged onto the chat is linked in the message as [#n], not moved", async () => {
+  const view = await readFile(new URL("../src/renderer/sitemapView.js", import.meta.url), "utf8"), cards = await readFile(new URL("../src/renderer/planCards.js", import.meta.url), "utf8"), src = await readFile(new URL("../src/renderer/renderer.js", import.meta.url), "utf8");
+  assert.match(view, /chat = Boolean\(toChat\?\.over\(ev\.clientX, ev\.clientY\)\)/);
+  assert.match(view, /if \(commit && chat && !cancelled\) \{ const list = pagesOf\(many\); if \(list\.length\) toChat\.drop\(list\); return; \}/);
+  assert.match(cards, /toChat: ctx\.chatOver && ctx\.linkPages \? \{ over: ctx\.chatOver, drop: \(list\) => ctx\.linkPages\(\{ scope, pages:/);
+  const body = src.slice(src.indexOf("function linkPages("), src.indexOf("function adoptMapComments("));
+  assert.match(body, /addChip\(\{ kind: "sitemap", scope, \.\.\.pg \}, \{ quiet: true \}\)/);
+  assert.match(src, /chatOver: \(x, y\) => chatOver\(x, y\), linkPages: \(o\) => linkPages\(o\)/);
 });
 
 test("Go to the original unfolds the branches above the page and scrolls to it", async () => {

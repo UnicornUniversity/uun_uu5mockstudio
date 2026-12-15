@@ -297,7 +297,7 @@ function setSuggestion(text) { suggestion = text || null; syncPlaceholder(); }
 /** The hint in the message field follows what is in front of the user: no project, the sitemap, an open plan, or the canvas (Plan or Agent). */
 function syncPlaceholder() {
   $("prompt").classList.toggle("has-suggestion", Boolean(project && suggestion));
-  if (project && suggestion) { $("prompt").placeholder = `${suggestion}   ⇥ Tab`; return; }
+  if (project && suggestion) { $("prompt").placeholder = suggestion; return; }
   let key = null; try { key = planCards?.viewKey?.() ?? null; } catch { /* planCards not set up yet: the canvas */ }
   $("prompt").placeholder = !project ? "Open or create a project first…"
     : key === "@sitemap" ? "Describe what should change in the sitemap…"
@@ -910,7 +910,7 @@ function canvasInset() {
 planCards = createPlanCards({
   root: $("canvas"), world: $("world"), canvas,
   api: { read: (slug) => window.studio.plansRead(slug), write: (slug, text) => window.studio.plansWrite(slug, text) },
-  ctx: { chatPlan: (slug) => entries.find((x) => x.kind === "plan" && x.planSlug === slug && x.state !== "superseded") ?? null, answersChanged: (e) => { paint(e); persist(); }, answersTyped: () => persist(), sendAnswers: (e) => answerPlan(e), saveSitemap: (sm) => { smUndone = false; return window.studio.sitemapWrite(sm).then((r) => { if (r?.error) toast(r.error, { err: true }); return r; }); }, restoreSitemap: async () => { const r = await window.studio.sitemapRestore(); if (r?.error) toast(r.error, { err: true }); return r; }, hasSitemap: () => Boolean(projectSitemap), isBusy: () => busy, sitemapOffered: () => mapOffered(), flowEdges: () => window.studio.flowEdges().catch(() => []), screens: () => canvas.files(), approve: (slug) => approvePlanFile(slug), askAgent: (slug, message, label) => revisePlanFromCard(message, label), createScreen: (o) => createScreenFromPage(o), createScreens: (o) => createScreensFromPages(o), adoptPlanMap: (slug) => adoptPlanMap(slug), showDetail: (name, host) => planCtx.showDetail(name, host), docsDescribe: (names) => window.studio.docsDescribe(names).catch(() => null), openScreen: (f) => canvas.get(f) && canvas.focus(f), isScreen: (f) => Boolean(canvas.get(f)), changed: () => { persistLayout(); syncEmptyForCards(); }, deletePlan: (slug, title) => deletePlan(slug, title), shareSitemap: (anchor, sm, collapsed, o) => openSitemapShare(anchor, sm, collapsed, o), toggleAnnotate: () => toggleAnnotate(), mapPins: (scope) => mapPins(scope), annotatePages: (o) => annotatePages(o), adoptComments: (scope, notes) => adoptMapComments(scope, notes), viewChanged: () => { plansMenu?.sync?.(); sitemapMenu?.sync?.(); syncZoomLabel(); syncViewSw(); }, zoomChanged: () => syncZoomLabel(), getInset: () => canvasInset() },
+  ctx: { chatPlan: (slug) => entries.find((x) => x.kind === "plan" && x.planSlug === slug && x.state !== "superseded") ?? null, answersChanged: (e) => { paint(e); persist(); }, answersTyped: () => persist(), sendAnswers: (e) => answerPlan(e), saveSitemap: (sm) => { smUndone = false; return window.studio.sitemapWrite(sm).then((r) => { if (r?.error) toast(r.error, { err: true }); return r; }); }, restoreSitemap: async () => { const r = await window.studio.sitemapRestore(); if (r?.error) toast(r.error, { err: true }); return r; }, hasSitemap: () => Boolean(projectSitemap), isBusy: () => busy, sitemapOffered: () => mapOffered(), flowEdges: () => window.studio.flowEdges().catch(() => []), screens: () => canvas.files(), approve: (slug) => approvePlanFile(slug), askAgent: (slug, message, label) => revisePlanFromCard(message, label), createScreen: (o) => createScreenFromPage(o), createScreens: (o) => createScreensFromPages(o), adoptPlanMap: (slug) => adoptPlanMap(slug), showDetail: (name, host) => planCtx.showDetail(name, host), docsDescribe: (names) => window.studio.docsDescribe(names).catch(() => null), openScreen: (f) => canvas.get(f) && canvas.focus(f), isScreen: (f) => Boolean(canvas.get(f)), changed: () => { persistLayout(); syncEmptyForCards(); }, deletePlan: (slug, title) => deletePlan(slug, title), shareSitemap: (anchor, sm, collapsed, o) => openSitemapShare(anchor, sm, collapsed, o), toggleAnnotate: () => toggleAnnotate(), mapPins: (scope) => mapPins(scope), annotatePages: (o) => annotatePages(o), chatOver: (x, y) => chatOver(x, y), linkPages: (o) => linkPages(o), adoptComments: (scope, notes) => adoptMapComments(scope, notes), viewChanged: () => { plansMenu?.sync?.(); sitemapMenu?.sync?.(); syncZoomLabel(); syncViewSw(); }, zoomChanged: () => syncZoomLabel(), getInset: () => canvasInset() },
 });
 // the Plans menu of the toolbar: the sitemap and the plans of the project, to show, hide or make
 let plansCache = [];
@@ -1487,6 +1487,27 @@ async function annotatePages({ scope, pages, anchor }) {
   }
   for (const pg of pages) addChip({ kind: "sitemap", scope, ...pg, note: r });
   planCards.repaint?.();
+}
+/** A page of a map dragged over the chat: true when the pointer is over the open chat, which shows that it takes it (x = null: the drag ended). */
+function chatOver(x, y) {
+  const chat = $("chat"), hint = $("drophint");
+  const r = x == null || chat.classList.contains("collapsed") ? null : chat.getBoundingClientRect();
+  const on = Boolean(r && r.width && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
+  // the docked chat is not positioned: the hint is laid over its box (and goes back to its own place for dropped images)
+  if (on) { hint.textContent = "Drop to link it in your message"; Object.assign(hint.style, { inset: "auto", position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` }); }
+  else if (hint.style.position) { hint.textContent = "Drop an image here"; hint.removeAttribute("style"); }
+  hint.hidden = !on; return on;
+}
+/** Pages of a map dragged into the chat: each is linked in the text at the cursor as [#n] (a chip names it), like "Link only" of an annotation. */
+function linkPages({ scope, pages }) {
+  const other = chips.find((c) => c.kind === "sitemap" && c.scope !== scope);
+  if (other) return toast(`The message already has places of ${other.scope === "project" ? "the sitemap of the project" : `the map of ${other.scope}`}: send them first.`, { err: true });
+  const fresh = pages.filter((pg) => !chips.some((x) => !isNote(x) && chipKey(x) === annotationKey({ kind: "sitemap", scope, id: pg.id })));
+  if (!fresh.length) { toast(pages.length === 1 ? "That page is already linked in the message." : "Those pages are already linked in the message."); return $("prompt").focus(); }
+  if (chips.length + fresh.length > MAX_CHIPS) return toast(`At most ${MAX_CHIPS} components and annotations per message.`, { err: true });
+  const t = $("prompt"); if (document.activeElement !== t) t.setSelectionRange(t.value.length, t.value.length); // without a cursor in the field the link goes at the end
+  for (const pg of fresh) addChip({ kind: "sitemap", scope, ...pg }, { quiet: true });
+  planCards.repaint?.(); t.focus();
 }
 /** Review comments of a map from before annotations: they become annotations of this message (and leave the map). */
 function adoptMapComments(scope, notes) {
