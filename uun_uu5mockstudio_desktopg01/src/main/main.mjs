@@ -13,7 +13,7 @@ import { devTools, handoffTabs } from "./devTools.mjs";
 import { ensureCodexPlugins, codexPluginVersions, codexPluginStates } from "./codexPlugins.mjs";
 import { listAgents } from "./agents.mjs";
 import { createStudioBrowser } from "./studioBrowserMcp.mjs";
-import { createKeyStore, createImageGenerator, DEFAULT_MODEL, MODEL_RE } from "./imageGen.mjs";
+import { createKeyStore, createImageGenerator, PROVIDERS, providerOf, MODEL_RE } from "./imageGen.mjs";
 import { startBrowserMcpHttp } from "./studioBrowserHttp.mjs";
 import { createScreenHistory } from "./screenHistory.mjs";
 import { findClaude, getStatus, login, cancelLogin, installClaude, cancelInstall, installerCommand, installPlugins, checkPluginUpdates, updatePlugins, configure as configureClaude, claudeAuthInfo, setClaudeAuth } from "./claudeEnv.mjs";
@@ -336,21 +336,34 @@ app.whenReady().then(async () => {
   ipcMain.handle("projects:folder", guard((_e, op) => projectsFolder(String(op))));
   if (process.env.STUDIO_TEST) globalThis.__studioTest = { Menu, win }; // lets automated checks inspect/click the menu through --inspect
 
-  // Picture generation (OpenAI): off until the user turns it on and enters a key; the key is kept encrypted by the OS, outside app-state.json
-  const imageKeys = createKeyStore({ file: path.join(app.getPath("userData"), "openai-key.bin"), safeStorage });
-  const imageModel = () => loadApp().imageModel || process.env.STUDIO_IMAGE_MODEL || DEFAULT_MODEL; // Settings, then the environment, then the default
-  const imageGen = createImageGenerator({ keyStore: imageKeys, isEnabled: async () => Boolean(loadApp().imageGen), getModel: async () => imageModel() });
-  const imageGenStatus = async () => ({ enabled: Boolean(loadApp().imageGen), model: loadApp().imageModel || "", effectiveModel: imageModel(), defaultModel: DEFAULT_MODEL, ...(await imageKeys.status()) });
+  // Picture generation (OpenAI or Google): off until the user turns it on and enters a key; the keys are kept encrypted by the OS, outside app-state.json
+  const imageKeys = Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, createKeyStore({ file: path.join(app.getPath("userData"), p.keyFile), safeStorage, provider: id })]));
+  const imageModelField = (p) => (p === "google" ? "imageGoogleModel" : "imageModel");
+  // Settings, then the environment (OpenAI only), then the default
+  const imageModel = (p) => loadApp()[imageModelField(p)] || (p === "openai" && process.env.STUDIO_IMAGE_MODEL) || PROVIDERS[p].defaultModel;
+  const imageGen = createImageGenerator({ keyStore: { get: (p) => imageKeys[p].get() }, isEnabled: async () => Boolean(loadApp().imageGen), getProvider: async () => loadApp().imageProvider, getModel: async (p) => imageModel(p) });
+  /** For the window: the picked provider with `hasKey` at the top, and what each provider has. Never a key. */
+  const imageGenStatus = async () => {
+    const provider = providerOf(loadApp().imageProvider);
+    const providers = await Promise.all(Object.entries(PROVIDERS).map(async ([id, p]) => ({ id, label: p.label, env: p.env, models: p.models, defaultModel: p.defaultModel, model: loadApp()[imageModelField(id)] || "", ...(await imageKeys[id].status()) })));
+    const now = providers.find((p) => p.id === provider);
+    return { enabled: Boolean(loadApp().imageGen), provider, providerLabel: now.label, hasKey: now.hasKey, providers };
+  };
   ipcMain.handle("imagegen:status", guard(imageGenStatus));
   ipcMain.handle("settings:agents", () => usableAgents); // which AI providers the Settings window lists (null = not known yet)
-  ipcMain.handle("imagegen:save", guard(async (_e, { enabled, key, model }) => {
-    const m = String(model ?? "").trim();
-    if (m && !MODEL_RE.test(m)) throw new Error("This does not look like the name of a model (letters, digits, . _ : -).");
-    if (typeof key === "string" && key.trim()) await imageKeys.set(key); // refuses a junk key and storing without encryption
-    saveApp({ imageGen: Boolean(enabled), imageModel: m });
+  // `keys` and `models` by provider: an empty key keeps the stored one
+  ipcMain.handle("imagegen:save", guard(async (_e, { enabled, provider, keys, models }) => {
+    const patch = { imageGen: Boolean(enabled), imageProvider: providerOf(provider) };
+    for (const id of Object.keys(PROVIDERS)) {
+      const m = String(models?.[id] ?? "").trim();
+      if (m && !MODEL_RE.test(m)) throw new Error("This does not look like the name of a model (letters, digits, . _ : -).");
+      patch[imageModelField(id)] = m;
+    }
+    for (const id of Object.keys(PROVIDERS)) if (typeof keys?.[id] === "string" && keys[id].trim()) await imageKeys[id].set(keys[id]); // refuses a junk key and storing without encryption
+    saveApp(patch);
     return imageGenStatus();
   }));
-  ipcMain.handle("imagegen:clearKey", guard(async () => { await imageKeys.clear(); return imageGenStatus(); }));
+  ipcMain.handle("imagegen:clearKey", guard(async (_e, provider) => { await imageKeys[providerOf(provider)].clear(); return imageGenStatus(); }));
 
   const browser = createStudioBrowser({
     generateImage: (dir, args) => imageGen.generate(dir, args),

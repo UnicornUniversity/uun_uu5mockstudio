@@ -9,7 +9,7 @@ Everything that is set up once, and is not done to a project, is in one window: 
 | **General** | Your role, the projects folder |
 | **Appearance** | Theme (Automatic, Light, Dark), Glass effect (macOS) |
 | **AI providers** | Claude Code & Plugins, Codex & Plugins (only the ones that apply: Claude Code is hidden when you work with Codex only) |
-| **Integrations** | uuAiChat MCP Server (reading Plus4U documents), Picture generation with an OpenAI API key |
+| **Integrations** | uuAiChat MCP Server (reading Plus4U documents), Picture generation with an API key of OpenAI or Google |
 | **Offline use** | Offline mode, warm up and clear the CDN cache |
 
 The theme, Glass effect and Offline mode are changed right in the window. The others open the dialog that owns the setup on top of Settings; Esc or the cross closes only that dialog and you are back in Settings, with the values refreshed. The menus hold only actions: **View** the zoom and layout of the canvas, **Help** the Welcome Tour and Check for Updates.

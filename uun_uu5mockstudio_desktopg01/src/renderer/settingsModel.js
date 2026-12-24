@@ -29,7 +29,7 @@ export function settingsSections({ platform = "darwin", agents = null, claudeKey
     ] },
     { id: "integrations", title: "Integrations", rows: [
       { id: "mcp", title: "uuAiChat MCP Server", desc: "Sign-in that lets the agent read Plus4U documents of a territory.", kind: "action", button: "Set up…", action: "docs:territory" },
-      { id: "images", title: "Picture generation (OpenAI)", desc: "Lets the agent create pictures for a design. Needs an OpenAI API key; the picture descriptions go to OpenAI.", kind: "action", button: "Set up…", action: "imagegen:open" },
+      { id: "images", title: "Picture generation", desc: "Lets the agent create pictures for a design. Needs an API key of OpenAI or Google; the picture descriptions go to the service you pick.", kind: "action", button: "Set up…", action: "imagegen:open" },
     ] },
     { id: "offline", title: "Offline use", rows: [
       { id: "offline", title: "Offline mode", desc: "Screens load the libraries from the cache only.", kind: "toggle", key: "offline" },
@@ -43,6 +43,6 @@ export function settingsSections({ platform = "darwin", agents = null, claudeKey
 /** The short value shown next to a row (the current role, whether picture generation is on). */
 export function rowValue(row, state) {
   if (row.id === "role") return state.roleLabel || "not chosen";
-  if (row.id === "images") return !state.images ? "" : state.images.enabled && state.images.hasKey ? "on" : state.images.enabled ? "on, no key" : "off";
+  if (row.id === "images") return !state.images ? "" : state.images.enabled && state.images.hasKey ? (state.images.providerLabel ? `on, ${state.images.providerLabel}` : "on") : state.images.enabled ? "on, no key" : "off";
   return "";
 }

@@ -119,3 +119,23 @@ test("the model: gpt-image-2 by default, the one from Settings when set, and onl
     assert.equal(calls.length, 2, "another model is another picture, not the cached one");
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("Google (Nano Banana): its own key and model, the picture saved like any other, a model without transparency refused before paying", async () => {
+  const dir = await tmp();
+  try {
+    const calls = [], JPG = Buffer.from("ffd8ffe000104a464946", "hex");
+    const fetchImpl = async (url, init) => { calls.push({ url, headers: init.headers, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ steps: [{ type: "model_output", content: [{ type: "image", data: JPG.toString("base64") }] }] }) }; };
+    let provider = "google", model = "", key = { key: "g-key" };
+    const g = createImageGenerator({ keyStore: { get: async (p) => (p === "google" ? key : null) }, isEnabled: async () => true, getProvider: async () => provider, getModel: async () => model, fetchImpl });
+    assert.equal(await g.generate(dir, { prompt: "a fox", name: "fox", size: "1536x1024", quality: "low" }), "Saved: assets/fox.jpg");
+    assert.equal(calls[0].headers["x-goog-api-key"], "g-key");
+    assert.deepEqual(calls[0].body, { model: "gemini-nano-banana-3", input: [{ type: "text", text: "a fox" }], response_format: { type: "image", mime_type: "image/jpeg", image_size: "1K", aspect_ratio: "3:2" }, store: false });
+    model = "gemini-nano-banana-2.1";
+    assert.match(await g.generate(dir, { prompt: "a fox", transparent: true }), /cannot draw a transparent background/);
+    key = null;
+    assert.match(await g.generate(dir, { prompt: "a cat" }), /no Gemini API key/);
+    provider = "openai";
+    assert.match(await g.generate(dir, { prompt: "a cat" }), /no OpenAI API key/);
+    assert.equal(calls.length, 1);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
