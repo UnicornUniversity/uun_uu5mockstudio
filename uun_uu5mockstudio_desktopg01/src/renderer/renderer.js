@@ -1,6 +1,7 @@
 import { createCanvas, DEVICES } from "./canvas.js";
 import { splitNextStep } from "./nextStep.js";
 import { EFFORTS, effortLabel, effortOf, rememberEffort } from "./effort.js";
+import { loadQueue, saveQueue, mayContinue, canEdit, isFull } from "./chatQueue.js";
 import { createInspector, describePick, updateSelection, MAX_MARKED } from "./inspector.js";
 import { annotationKey, annotationsContext, describeAnnotation, historyOf, captureRect, renumbering, renumberText, MAX_ANNOTATIONS, MAP_WHOLE } from "./annotations.js";
 import { createAnnotatePopover } from "./annotatePopover.js";
@@ -256,7 +257,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("limt
 let claudeReady = false, codexUsable = false;
 function updateChatReady() {
   ready = claudeReady || codexUsable;
-  $("send").disabled = busy || !ready || !project;
+  $("send").disabled = !ready || !project;
   $("send").title = ready ? "" : NO_AI;
 }
 const refreshAgents = (refresh) => window.studio.agents(refresh).then((agents) => { renderModels(agents); codexUsable = agents.some((a) => a.provider === "codex"); updateChatReady(); }).catch(() => { codexUsable = false; updateChatReady(); });
@@ -634,7 +635,7 @@ window.__plan = { dryRun: false, lastBuild: null, lastAnswer: null, answer(text)
   addEventListener("click", (e) => { if (!menu.hidden && !menu.contains(e.target)) setOpen(false); });
   menu.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); btn.focus(); } });
 }
-$("prompt").addEventListener("input", updateBuildBtn);
+$("prompt").addEventListener("input", () => { updateBuildBtn(); syncSend(); });
 setPlanMode(planMode);
 function learnDefaultModel(id) {
   if (sentModel !== "" || !id) return; // only when no explicit model was requested
@@ -663,6 +664,47 @@ function updateScreenCtx() {
   el.hidden = !fsFile; if (!fsFile) return;
   el.replaceChildren("Working on ", Object.assign(document.createElement("b"), { textContent: fsFile.replace(/\.html$/, "") }), " (fullscreen)");
 }
+
+// ---------- the queue: messages written while the agent works, sent one after another (chatQueue.js)
+var queue, queueGoing = false; // a var: the first calls come while the window loads; queueGoing: the next message is about to go
+const waitingMessages = () => (queue ??= loadQueue()).filter((q) => q.chatId === chatId);
+/** While the agent works, Send (into the queue) shows next to Stop once there is something to send. */
+function syncSend() {
+  const some = $("prompt").value.trim() || pending.length || docCards.count() || sitePick || chips.some(isNote);
+  $("send").hidden = busy && !some;
+  if (busy) $("send").title = "Add to the queue (Enter): the agent takes it when it is done with its work"; else updateBuildBtn();
+}
+function setQueue(list) { queue = list; saveQueue(list); renderQueue(); }
+function renderQueue() {
+  const box = $("chatqueue"), list = waitingMessages(); box.hidden = !list.length; box.replaceChildren();
+  if (!list.length) return;
+  const el = (tag, props, ...kids) => { const x = Object.assign(document.createElement(tag), props); x.append(...kids); return x; };
+  const going = busy || queueGoing, head = el("div", { className: "cq-h" }, el("b", { textContent: `In the queue (${list.length})` }), el("small", { textContent: going ? "the agent takes them one by one" : "waiting for you" }));
+  if (!going) head.append(el("button", { type: "button", className: "primary", textContent: "Continue", onclick: () => sendQueued(list[0]) }));
+  box.append(head, ...list.map((q) => {
+    const text = el("span", { className: "cq-t" }, ...(q.plan ? [el("i", { textContent: "Plan" })] : []), q.prompt), row = el("div", { className: "cq-i", title: q.prompt }, text);
+    if (canEdit(q)) { const b = el("button", { type: "button", title: "Put back into the message field to edit", innerHTML: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></svg>', onclick: () => editQueued(q) }); b.setAttribute("aria-label", "Edit the message"); row.append(b); }
+    const x = el("button", { type: "button", title: "Remove from the queue", textContent: "✕", onclick: () => dropQueued(q) }); x.setAttribute("aria-label", "Remove from the queue"); row.append(x);
+    return row;
+  }));
+}
+function dropQueued(q) { setQueue(queue.filter((x) => x.id !== q.id)); }
+function sendQueued(q) { if (busy || !ready) return toast(busy ? "Wait until the agent has finished." : NO_AI, { err: true }); dropQueued(q); startMessage(q); }
+/** A waiting message back into the field, before what is written there. */
+function editQueued(q) {
+  dropQueued(q); pending = [...q.imgs, ...pending]; renderAttachments();
+  const t = $("prompt"); t.value = [q.prompt, t.value].filter((x) => x.trim()).join("\n\n"); if (Boolean(q.plan) !== planMode) setPlanMode(q.plan);
+  t.focus(); syncSend();
+}
+/** A request ended well: the next message of this conversation goes, unless the last answer waits for the user. */
+async function continueQueue() {
+  const id = chatId; if (!waitingMessages().length) return;
+  queueGoing = true; renderQueue();
+  await window.studio.sendDone();
+  queueGoing = false;
+  const next = waitingMessages()[0];
+  if (id === chatId && !busy && ready && mayContinue(entries, next)) sendQueued(next); else renderQueue();
+}
 function setWork(label) { if (busy) $("work-label").textContent = label; }
 function tickWork() { const s = Math.round((Date.now() - workStart) / 1000); $("work-time").textContent = s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`; }
 /** The project made from the dashboard gets the name of its first screen (the agent has chosen a good one by then). */
@@ -680,7 +722,7 @@ function setBusy(b) {
   const was = busy; busy = b; setup?.paintStrip();
   for (const x of document.querySelectorAll(".pc-mapadd")) x.disabled = b; // the agent is at work: no second request from a plan card
   if (was && !b) setTimeout(nameAfterFirstScreen, 700); updateBuildBtn();
-  $("stop").hidden = !b; $("send").hidden = b; $("send").disabled = !ready || !project;
+  $("stop").hidden = !b; $("send").disabled = !ready || !project; syncSend(); renderQueue();
   $("working").hidden = !b; $("chatbusy").hidden = !b; $("chatbubble").classList.toggle("busy", b);
   clearInterval(workTimer);
   if (!b && workFile) setWorkFile(null);
@@ -765,6 +807,7 @@ const onAgentEvent = (m) => {
     const changed = [...turnFiles]; turnFiles.clear();
     finishCodeUpdate(m.isError ? [] : changed);
     if (!m.isError && changed.length && project) window.studio.componentExceptions?.(changed).then((list) => { for (const x of list ?? []) push({ kind: "exceptions", file: x.file, origin: x.origin, lines: x.lines }); if (list?.length) persist(); }).catch(() => {});
+    if (!m.isError) continueQueue();
   } else if (m.type === "stopped") {
     turnFiles.clear(); codeUpdate = null; setPlanPending(false); finishSteps("bad"); setBusy(false); clearPlanning(); push({ kind: "note", text: "Zastaveno" });
   } else if (m.type === "app_error") {
@@ -1349,6 +1392,7 @@ function renderChips() {
     chip.append(num, ...(c.thumb ? [Object.assign(document.createElement("img"), { src: c.thumb, alt: "" })] : []), body, x);
     box.append(chip);
   });
+  syncSend();
 }
 function removeChip(c) {
   removeRef(c);
@@ -2507,6 +2551,7 @@ function loadProject(info) {
   entries = info.chat ?? [];
   for (const e of entries) if (e.kind === "steps") for (const st of e.steps) if (st.status === "run") st.status = "bad";
   log.replaceChildren(); entries.forEach(paint); ctxNow = 0; updateCtxWarn();
+  renderQueue(); // the messages left waiting in this conversation
   projectLevel = info.level ?? null; projectScope = info.scope ?? null; defaultEnv = info.environment ?? null; refreshEnvs(); updateMapBtn();
   canvas.removeAll(); planCards.clear(); planCards.load(info.layout?.plans); savedLayout = info.layout?.frames ?? {};
   syncFrames(info.screens);
@@ -2529,7 +2574,7 @@ function loadProject(info) {
 function updateNoProject() {
   const none = !project;
   if (none) document.body.dataset.noproject = "1"; else delete document.body.dataset.noproject;
-  $("prompt").disabled = none; $("send").disabled = none || !ready || busy;
+  $("prompt").disabled = none; $("send").disabled = none || !ready;
   syncPlaceholder();
   if (none) { closeFullscreen(); $("dash-top").after($("updates")); dashboard.show(projectList, { plan: planMode }); } else { $("descstrip").after($("updates")); dashboard.hide(); } // the update notices follow the view
   updateGlassInset();
@@ -3045,6 +3090,7 @@ function renderAttachments() {
   docCards.renderInto(box);
   if (sitePick) box.append(sitePickCard(sitePick, () => { sitePick = null; renderAttachments(); }));
   box.hidden = !pending.length && !preparing && !docCards.count() && !sitePick;
+  syncSend();
 }
 /** An SVG is not rasterised: it goes as it is (only as a picture for the design) and the thumbnail is the drawing itself. */
 async function prepareSvg(file) {
@@ -3093,8 +3139,9 @@ $("attachfile").onchange = (e) => { addImages(e.target.files); e.target.value = 
 // ---------- input ----------
 $("form").onsubmit = async (e) => {
   e.preventDefault();
-  if (busy || !ready) return;
-  if ($("send").dataset.build === "1") { const p = proposedPlan(); if (p) { setPlanMode(false); buildPlan(p); } return; }
+  if (!ready || !project) return;
+  if (busy && isFull(queue ?? [], chatId)) return toast("20 messages are waiting in the queue already.", { err: true });
+  if (!busy && $("send").dataset.build === "1") { const p = proposedPlan(); if (p) { setPlanMode(false); buildPlan(p); } return; }
   if (preparing) return toast("The images are still loading, one moment.");
   const imgs = pending.slice();
   let prompt = $("prompt").value.trim();
@@ -3130,12 +3177,22 @@ $("form").onsubmit = async (e) => {
     const r = await window.studio.saveAttachments(shots.map((c) => c.shot));
     if (Array.isArray(r)) shots.forEach((c, i) => { c.shotPath = r[i]; }); // without them the notes still go
   }
-  const all = chips.slice(), ctx = all.filter((c) => c.kind !== "sitemap"), mapNotes = all.filter((c) => c.kind === "sitemap");
-  const shown = pages ? `${prompt}\n🗺 Pages picked from “${pages.title}” (${pages.count})` : prompt;
+  const all = chips.slice(), mapNotes = all.filter((c) => c.kind === "sitemap"), direct = mapDirect(mapNotes);
   // annotations of the map of a plan are answered with a revised plan; those of the map of the project in Agent mode change it at once (the previous map is kept, the user can take it back)
-  const plan = planMode || (mapNotes.length > 0 && !mapDirect(mapNotes));
+  const plan = planMode || (mapNotes.length > 0 && !direct);
+  const item = { id: crypto.randomUUID(), chatId, prompt, imgs, docs, pages, paths, assetPaths, chips: all, plan, direct, brief: componentBrief };
+  componentBrief = null;
+  $("prompt").value = ""; pending = []; sitePick = null; renderAttachments(); clearChips(); if (chatPick) setInspect(false);
+  endOneOffPlan(); // a Plan switched on by an action was for this message only
+  if (busy) { setQueue([...(queue ?? loadQueue()), item]); syncSend(); return; } // the agent takes it once it is done with what it works on
+  return startMessage(item);
+};
+/** Starts the request of a message: one just written, or the next one of the queue. What the agent reads about the screens and the map is put together now, so it is not older than the work before it. */
+async function startMessage({ prompt, imgs, docs, pages, paths, assetPaths, chips: all, plan, direct, brief }) {
+  const ctx = all.filter((c) => c.kind !== "sitemap"), mapNotes = all.filter((c) => c.kind === "sitemap");
+  const shown = pages ? `${prompt}\n🗺 Pages picked from “${pages.title}” (${pages.count})` : prompt;
   push({ kind: "user", text: shown, ...(plan ? { plan: true } : {}), ...(all.length ? { annotations: historyOf(all) } : {}), ...(imgs.length ? { images: imgs.map(({ thumb, name, asset }) => ({ thumb, name, asset })) } : {}), ...(docs.length ? { docs: docs.map(({ title, url, kind, thumb }) => ({ title, url, kind, thumb })) } : {}) });
-  $("prompt").value = ""; pending = []; sitePick = null; renderAttachments(); setPlanPending(planMode); setBusy(true); // Plan mode: the empty canvas says a plan is coming, not a screen
+  setPlanPending(plan); setBusy(true); // Plan mode: the empty canvas says a plan is coming, not a screen
   const refs = mentionedScreens(prompt), repoRefs = mentionedRepoFiles(prompt), libNames = mentionedComponents(prompt);
   const libBlock = libNames.length ? (await window.studio.docsDescribe(libNames).catch(() => null))?.text ?? "" : "";
   const noteBlock = await memory.notesFor([...refs.map((n) => `${n}.html`), ...(fsFile ? [fsFile] : []), ...(ctx ?? []).map((c) => c.file)]);
@@ -3152,23 +3209,20 @@ $("form").onsubmit = async (e) => {
     assetPaths.length && `Pictures to USE IN THE DESIGN (not just references; e.g. a logo): ${assetPaths.join(", ")}. They are already files in the project, so do not copy or re-create them: place each into the screen with exactly that relative path (src="${assetPaths[0]}"), at its natural proportions. Open one with the Read tool only to see what it shows.`,
     fsFile && `Context: the user is viewing the screen ${fsFile} in fullscreen preview right now. Unless they name another screen, their request is about ${fsFile}: change that file.`,
     annotationsContext(ctx),
-    mapNotes.length && mapRevision(mapNotes),
-    componentBrief, // Start from an existing component: the task of building its screen (once)
+    mapNotes.length && mapRevision(mapNotes, direct),
+    brief, // Start from an existing component: the task of building its screen (once)
   ].filter(Boolean);
-  componentBrief = null;
-  endOneOffPlan(); // a Plan switched on by an action was for this message only
-  if (window.__plan?.dryRun) { window.__plan.lastSend = { message: extra.length ? `${prompt}\n\n${extra.join("\n")}` : prompt, plan }; setBusy(false); clearChips(); if (chatPick) setInspect(false); return; } // the automated checks read the message instead of starting the agent
+  if (window.__plan?.dryRun) { window.__plan.lastSend = { message: extra.length ? `${prompt}\n\n${extra.join("\n")}` : prompt, plan }; setBusy(false); return; } // the automated checks read the message instead of starting the agent
   sentModel = $("model").value;
   setPlanPending(plan);
   window.studio.send(extra.length ? `${prompt}\n\n${extra.join("\n")}` : prompt, sentModel || undefined, { plan, economy, effort: effortNow() });
-  clearChips(); if (chatPick) setInspect(false);
-};
+}
 /** The request to revise the sitemap the annotations are on: their notes, the rules of the map and the map (or the plan) as it is now. */
 /** Annotations of the map of the project in Agent mode are applied at once (sitemap_edit, the previous map is kept); the map of a plan, or Plan mode, is revised as a plan. */
 const mapDirect = (list) => !planMode && list.length > 0 && list[0].scope === "project";
-function mapRevision(list) {
+function mapRevision(list, direct) {
   const scope = list[0].scope, m = planCards.mapOf?.(scope); if (!m?.sitemap) return null;
-  return reviseMessage({ slug: scope === "project" ? null : scope, sm: m.sitemap, body: m.body ?? "", notes: list.map((a) => ({ where: `#${a.ref} ${a.where}`, note: a.note })), direct: mapDirect(list) });
+  return reviseMessage({ slug: scope === "project" ? null : scope, sm: m.sitemap, body: m.body ?? "", notes: list.map((a) => ({ where: `#${a.ref} ${a.where}`, note: a.note })), direct });
 }
 $("prompt").onkeydown = (e) => {
   const box = $("mentions");

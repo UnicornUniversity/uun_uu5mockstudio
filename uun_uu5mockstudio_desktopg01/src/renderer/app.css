@@ -1983,3 +1983,19 @@ body.docview-on :is(#selbar,#selmenu){display:none!important} /* the bar of the 
 .eff-bars{width:16px;height:13px}.eff-bars rect{fill:currentColor;opacity:.28}.eff-bars rect.on{opacity:.75}#effbtn.set .eff-bars rect.on{fill:var(--acc);opacity:1}
 #effmenu{position:absolute;right:-30px;bottom:calc(100% + 6px);z-index:30;width:200px;padding:5px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:0 10px 30px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:2px}#effmenu[hidden]{display:none}
 #form .row #model{padding-left:3px;padding-right:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#form .row #limsw{margin-left:0} /* room for the bars without cutting the name of the model */
+
+/* messages waiting for the agent (chatQueue.js), above the message field */
+#chatqueue{margin:0 0 6px;padding:6px 6px 6px 10px;border-radius:10px;border:1px solid var(--line);background:color-mix(in srgb,var(--fg) 4%,transparent);font-size:12px;max-height:150px;overflow-y:auto}
+#chatqueue[hidden]{display:none}
+#chatqueue .cq-h{display:flex;align-items:center;gap:6px;min-height:22px}
+#chatqueue .cq-h b{flex:none}
+#chatqueue .cq-h small{flex:1;min-width:0;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chatqueue .cq-h .primary{flex:none;padding:3px 10px;font-size:12px}
+#chatqueue .cq-i{display:flex;align-items:center;gap:2px;min-height:24px}
+#chatqueue .cq-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chatqueue .cq-t i{margin-right:6px;padding:1px 6px;border-radius:999px;background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);font-style:normal;font-size:11px}
+#chatqueue .cq-i button{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:none;color:var(--mute);cursor:pointer}
+#chatqueue .cq-i button:hover{color:var(--fg);background:color-mix(in srgb,var(--fg) 8%,transparent)}
+#chatqueue .cq-i .ico{width:14px;height:14px}
+/* while the agent works and a message is written, Stop stands left of Send */
+#chat .inputbox #stop:not([hidden]):has(+ #send:not([hidden])){grid-column:4;justify-self:end;margin-right:0}

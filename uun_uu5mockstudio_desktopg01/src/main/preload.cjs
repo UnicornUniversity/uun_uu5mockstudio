@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 const invoke = (ch, ...a) => ipcRenderer.invoke(ch, ...a);
 const on = (ch) => (cb) => ipcRenderer.on(ch, (_e, p) => cb(p));
+let lastSend = Promise.resolve();
 contextBridge.exposeInMainWorld("studio", {
   platform: process.platform,
   info: () => invoke("app:info"),
@@ -46,7 +47,8 @@ contextBridge.exposeInMainWorld("studio", {
   registerView: (file, id) => invoke("view:register", file, id),
   unregisterView: (file) => invoke("view:unregister", file),
   saveLayout: (project, layout) => invoke("layout:save", project, layout),
-  send: (prompt, model, opts) => invoke("chat:send", { prompt, model, plan: Boolean(opts?.plan), economy: Boolean(opts?.economy), effort: String(opts?.effort ?? "") }),
+  send: (prompt, model, opts) => (lastSend = invoke("chat:send", { prompt, model, plan: Boolean(opts?.plan), economy: Boolean(opts?.economy), effort: String(opts?.effort ?? "") })),
+  sendDone: () => lastSend.then(() => {}, () => {}), // the agent is free again (its last event comes a moment earlier)
   stop: () => invoke("chat:stop"),
   saveChat: (project, chatId, chat) => invoke("chat:save", project, chatId, chat),
   saveAttachments: (items) => invoke("attachments:save", items),

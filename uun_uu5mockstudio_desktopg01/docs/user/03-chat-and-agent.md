@@ -28,13 +28,15 @@ One rounded box: your text, a strip of tools under it, and the round send button
 | frame with a pointer | **Annotate**: click a component of a screen or a page of the sitemap and write what should change there, or link it in your text as `[#1]` (see below; also **A**) |
 | paperclip | **Attach an image**: a screenshot or a sketch (you can also paste with ⌘V or drop it) |
 | cube | **Components from the libraries**: search the uu5 libraries and add a component to the message (the same browser is the **Components** tab at the top of the panel) |
-| round arrow | Send. While Claude works it becomes **Stop**. |
+| round arrow | Send. While the agent works **Stop** is there; once you write a message, Send is next to it and puts the message into the queue. |
 
 **A picture for the design itself** (a logo, a specific photo): every attached image starts as a *Reference* (the agent only looks at it). Click the label on its thumbnail to switch it to *In design*: the app then saves the picture in the project's `assets` folder and the agent places it into the screen as it is (`assets/logo.png`), without redrawing or copying it. The pictures travel in the ZIP export (`mockups/assets`); a single exported HTML file does not contain them. A logo can also be an **SVG**: it is only accepted as *In design*, is saved unchanged, and is refused when it contains script or an external reference.
 
 **Links**: paste or type any web address (a page of a uuBookKit book, a document of uuManagementKit, or any other http/https page) and a card appears (a typed address once you go on with a space or a new line, or leave the field) next to the attached images: the app opens the page, keeps its text and a picture in the project, and the agent reads both when you send. Click the card for the large picture; **Load with my access…** opens the page in a window where you can sign in and show the page the way it should look. A page that cannot be opened shows the reason and does not stop the message.
 
 Under the box: the **mode** (Agent or Plan) on the left and the **model** on the right (Default is the model configured in your Claude Code). Enter sends, Shift+Enter makes a new line.
+
+**You can send another message while it works.** Write it and press **Enter**: it joins the queue above the message field and the agent takes it once it is done with its current work. Messages go one by one in the order you sent them; the pencil puts a waiting message back into the field to edit, the cross removes it. A message does not reach into the work in progress; to make the agent stop at once, use **Stop**. After a stop, after an error, or while a proposed plan waits for you, the queue waits and you start it with **Continue**.
 
 **The suggested next step.** When the agent has finished, the empty message field shows in grey what you would most likely ask next (for example *Add the detail of a room and link it from the table*). **Tab** (or →) puts it into the field, where you can change it and send it with Enter; just start typing to write something else. The suggestion disappears once you send a message, and each conversation keeps its own.
 
