@@ -4,11 +4,13 @@ import path from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { getStatus, requireClaude, claudeChildEnv } from "./claudeEnv.mjs";
 import { codexStatus } from "./codexEnv.mjs";
+import { offeredEfforts } from "../renderer/effort.js";
 
 /**
  * Which AI providers the user can really use right now and what models each offers, so that the window lists only those:
- * [{ provider: "claude" | "codex", label, models: [{ id, label, description }], defaultLabel }].
+ * [{ provider: "claude" | "codex", label, models: [{ id, label, description, efforts, defaultEffort }], defaultLabel }].
  * `id` is what the window sends as the model: "" (Claude's own default), a Claude alias or id, "codex" (Codex's configured default) or "codex:<slug>".
+ * `efforts` are the levels of effort the model has ([] = none to choose), `defaultEffort` the one used without a choice (null = not known).
  * A provider that is not installed or not signed in is left out.
  */
 
@@ -17,7 +19,7 @@ export function claudeModelOptions(rows) {
   const out = [];
   for (const m of Array.isArray(rows) ? rows : []) {
     if (!m?.value) continue;
-    out.push({ id: m.value === "default" ? "" : m.value, label: m.displayName || m.value, description: m.description ?? "" });
+    out.push({ id: m.value === "default" ? "" : m.value, label: m.displayName || m.value, description: m.description ?? "", efforts: offeredEfforts(m.supportedEffortLevels), defaultEffort: null });
   }
   return out;
 }
@@ -27,9 +29,12 @@ export function codexModelOptions(cache, toml = "") {
   const models = (Array.isArray(cache?.models) ? cache.models : []).filter((m) => m?.slug && m.visibility === "list").sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
   const configured = /^\s*model\s*=\s*"([^"\n]+)"/m.exec(String(toml))?.[1] ?? null;
   const shown = models.find((m) => m.slug === configured)?.display_name ?? configured;
+  // the effort set in config.toml (its top part, before the first table) holds for every model, else each model has its own default
+  const set = /^\s*model_reasoning_effort\s*=\s*"([^"\n]+)"/m.exec(String(toml).split(/^\s*\[/m)[0])?.[1] ?? null;
+  const efforts = (m) => ({ efforts: offeredEfforts(m?.supported_reasoning_levels), defaultEffort: set ?? m?.default_reasoning_level ?? null });
   return {
     defaultLabel: shown ? `Default (${shown})` : "Default",
-    models: [{ id: "codex", label: shown ? `Default (${shown})` : "Default", description: "The model configured in your Codex." }, ...models.map((m) => ({ id: `codex:${m.slug}`, label: m.display_name || m.slug, description: m.description ?? "" }))],
+    models: [{ id: "codex", label: shown ? `Default (${shown})` : "Default", description: "The model configured in your Codex.", ...efforts(models.find((m) => m.slug === configured)) }, ...models.map((m) => ({ id: `codex:${m.slug}`, label: m.display_name || m.slug, description: m.description ?? "", ...efforts(m) }))],
   };
 }
 

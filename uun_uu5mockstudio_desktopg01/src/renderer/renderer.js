@@ -1,5 +1,6 @@
 import { createCanvas, DEVICES } from "./canvas.js";
 import { splitNextStep } from "./nextStep.js";
+import { EFFORTS, effortLabel, effortOf, rememberEffort } from "./effort.js";
 import { createInspector, describePick, updateSelection, MAX_MARKED } from "./inspector.js";
 import { annotationKey, annotationsContext, describeAnnotation, historyOf, captureRect, renumbering, renumberText, MAX_ANNOTATIONS, MAP_WHOLE } from "./annotations.js";
 import { createAnnotatePopover } from "./annotatePopover.js";
@@ -154,6 +155,7 @@ const last = () => entries[entries.length - 1];
 /** The simple view shows the model in use as plain text (the select is hidden): both rows follow their select. */
 function syncModelNow() {
   for (const [sel, now] of [["model", "model-now"], ["dash-model", "dash-model-now"]]) { const s = $(sel), n = $(now); if (s && n) n.textContent = s.selectedOptions[0]?.textContent ?? ""; }
+  setTimeout(paintEffort, 0); // later, as the meter below
   setTimeout(() => refreshLimits(), 0); // the meter of plan limits follows the model (its provider and its weekly window); later, the code below is not run yet at the first call
 }
 const DEFAULT_MODEL_KEY = "uu5studio.defaultModel";
@@ -173,8 +175,10 @@ try { showDefaultModel(localStorage.getItem(DEFAULT_MODEL_KEY)); } catch { showD
  * its own models. Both selects (message field, start screen) get the same list; the choice is remembered.
  */
 const MODEL_KEY = "uu5studio.model";
+let usableAgents = null; // null = the list has not come yet
 let pendingModel = null; // a model a role prefers, applied when the list of models is built
 function renderModels(agents) {
+  usableAgents = agents;
   let saved = ""; try { saved = localStorage.getItem(MODEL_KEY) ?? ""; } catch { /* not remembered */ }
   for (const sel of [$("model"), $("dash-model")]) {
     const keep = sel.dataset.ready ? sel.value : saved;
@@ -265,9 +269,37 @@ function setEconomy(on) {
   economy = Boolean(on); try { localStorage.setItem(ECO_KEY, economy ? "1" : "0"); } catch { /* not remembered */ }
   $("ecostate").textContent = economy ? "Now ON - click to turn off." : "Now OFF - click to turn on.";
   $("ecobtn").classList.toggle("on", economy); $("ecobtn").setAttribute("aria-pressed", String(economy));
+  paintEffort();
 }
 $("ecobtn").onclick = () => setEconomy(!economy);
 setEconomy(economy);
+// ---------- effort: how hard the chosen model thinks, remembered for each model (effort.js); bars next to the model, as the row has no room for a word
+function modelRow() { return usableAgents?.flatMap((a) => a.models).find((m) => m.id === $("model").value); } // a function: setEconomy above already draws the bars
+/** The effort the next request is sent with ("" = the default of Claude Code or Codex); before the list of models comes, the remembered one. */
+function effortNow() { return effortOf($("model").value, usableAgents ? modelRow()?.efforts ?? [] : null); }
+function paintEffort() {
+  const row = modelRow(), efforts = row?.efforts ?? [], value = effortNow(), sw = $("effsw"), btn = $("effbtn"), menu = $("effmenu");
+  sw.hidden = !efforts.length; if (!efforts.length || economy) showEffort(false);
+  const def = row?.defaultEffort ? `Default (${effortLabel(row.defaultEffort)})` : "Default";
+  const shown = economy ? "Low" : value ? effortLabel(value) : def, bars = EFFORTS.indexOf(economy ? "low" : value || row?.defaultEffort) + 1;
+  btn.disabled = economy; btn.classList.toggle("set", economy || Boolean(value));
+  btn.title = economy ? "Effort: Low - set by Eco, which is on" : `Effort: ${shown} - how hard the model thinks (more = a better result, slower and for more tokens)`;
+  btn.setAttribute("aria-label", `Effort: ${shown}`);
+  btn.querySelectorAll("rect").forEach((r, i) => r.classList.toggle("on", i < bars));
+  menu.replaceChildren(...["", ...efforts].map((e) => {
+    const b = Object.assign(document.createElement("button"), { type: "button", className: `mm-item${e === value ? " on" : ""}` });
+    b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(e === value));
+    b.append(Object.assign(document.createElement("b"), { textContent: e ? effortLabel(e) : def }));
+    if (!e) b.append(Object.assign(document.createElement("small"), { textContent: "As set in Claude Code or Codex" }));
+    b.onclick = () => { rememberEffort($("model").value, e); showEffort(false); paintEffort(); $("prompt").focus(); };
+    return b;
+  }));
+}
+function showEffort(open) { $("effmenu").hidden = !open; $("effbtn").setAttribute("aria-expanded", String(open)); }
+$("effbtn").onclick = () => showEffort($("effmenu").hidden);
+// in the capture phase: the other buttons of the row stop their clicks
+addEventListener("click", (e) => { if (!$("effmenu").hidden && !$("effsw").contains(e.target)) showEffort(false); }, true);
+$("effsw").addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("effmenu").hidden) { e.stopPropagation(); showEffort(false); $("effbtn").focus(); } });
 // ---------- plan mode: the agent proposes a plan with a tree of components, the user edits it, then it is built
 const PLAN_KEY = "uu5studio.planMode";
 let planMode = false, planPending = false;
@@ -395,7 +427,7 @@ async function revisePlanFromCard(message, label) {
   push({ kind: "user", text: label, plan: true });
   if (window.__plan?.dryRun) { window.__plan.lastAnswer = message; return; }
   setBusy(true); sentModel = $("model").value; setPlanPending(true);
-  window.studio.send(message, sentModel || undefined, { plan: true, economy });
+  window.studio.send(message, sentModel || undefined, { plan: true, economy, effort: effortNow() });
 }
 /** Where the map is: the file of the project, or the plan that proposes it. */
 const sitemapWhere = (slug) => (slug ? `proposed in plans/${slug}.md` : "sitemap.json");
@@ -410,7 +442,7 @@ async function createScreensFromPages({ slug, items }) {
   push({ kind: "user", text: `Create ${items.length} screens: ${items.map((i) => i.node.title).join(", ")}.` });
   if (window.__plan?.dryRun) { window.__plan.lastBuild = message; return; }
   setBusy(true); sentModel = $("model").value;
-  window.studio.send(message + await sourcesOf(items.map((i) => i.node)), sentModel || undefined, { plan: false, economy });
+  window.studio.send(message + await sourcesOf(items.map((i) => i.node)), sentModel || undefined, { plan: false, economy, effort: effortNow() });
 }
 /** One page of a sitemap becomes a screen: the agent builds just this page, in the place the map gives it. */
 async function createScreenFromPage({ slug, node, file, where }) {
@@ -420,7 +452,7 @@ async function createScreenFromPage({ slug, node, file, where }) {
   push({ kind: "user", text: `Create the screen for the page “${node.title}”.` });
   if (window.__plan?.dryRun) { window.__plan.lastBuild = message; return; }
   setBusy(true); sentModel = $("model").value;
-  window.studio.send(message + await sourcesOf([node]), sentModel || undefined, { plan: false, economy });
+  window.studio.send(message + await sourcesOf([node]), sentModel || undefined, { plan: false, economy, effort: effortNow() });
 }
 /**
  * The pages of a sitemap taken from a link remember where they come from (`source`): before their screens are built the app reads those pages
@@ -468,7 +500,7 @@ async function approvePlanFile(slug) {
   push({ kind: "user", text: "Build the plan." });
   if (window.__plan?.dryRun) { window.__plan.lastBuild = message; return; }
   setBusy(true); sentModel = $("model").value;
-  window.studio.send(message, sentModel || undefined, { plan: false, economy });
+  window.studio.send(message, sentModel || undefined, { plan: false, economy, effort: effortNow() });
 }
 /** The bar over the canvas after a rearrangement of components: the screen shows the result; keep it or undo it. */
 let previewPending = null;
@@ -492,7 +524,7 @@ $("pv-keep").onclick = () => {
   push({ kind: "user", text: `Rebuild ${p.name} with the rearranged structure${p.done ? " (the rest of the moves is done)" : ""}.` });
   if (window.__plan?.dryRun) { window.__plan.lastBuild = p.message; return; }
   setBusy(true); sentModel = $("model").value; setPlanPending(false);
-  window.studio.send(p.message, sentModel || undefined, { plan: false, economy });
+  window.studio.send(p.message, sentModel || undefined, { plan: false, economy, effort: effortNow() });
 };
 /** Undo / redo of the last change the app made to the screen. */
 let lastScreenChange = 0; // when the content of a screen changed last (to tell which comes first on ⌘Z: this or the arrangement)
@@ -550,7 +582,7 @@ async function answerPlan(e) {
   push({ kind: "user", text: "Here are my answers, update the plan.", plan: true }); // sent in Plan by itself: the switch of the field stays as the user set it
   if (window.__plan?.dryRun) { window.__plan.lastAnswer = message; return; }
   setBusy(true); sentModel = $("model").value; setPlanPending(true);
-  window.studio.send(message, sentModel || undefined, { plan: true, economy });
+  window.studio.send(message, sentModel || undefined, { plan: true, economy, effort: effortNow() });
 }
 const syncEmptyForCards = () => $("empty")?.classList.toggle("has-cards", planCards.visibleCount() > 0);
 /** The sitemap of the project (sitemap.json) as the card shows it: { sitemap, hasPrev } or null. */
@@ -590,7 +622,7 @@ async function buildPlan(e) {
   push({ kind: "user", text: message.startsWith("Plan approved: build") && !message.includes("Answers of the user") ? "Build the plan." : "Build the plan, as I edited it and answered." });
   if (window.__plan?.dryRun) { window.__plan.lastBuild = message; return; } // the automated checks read the message instead of starting the agent
   setBusy(true); sentModel = $("model").value;
-  window.studio.send(message, sentModel || undefined, { plan: false, economy });
+  window.studio.send(message, sentModel || undefined, { plan: false, economy, effort: effortNow() });
 }
 /** For the automated checks: an answer of the agent in plan mode, without the agent. */
 window.__plan = { dryRun: false, lastBuild: null, lastAnswer: null, answer(text) { setPlanMode(true); push({ kind: "user", text: "(plan)" }); push({ kind: "ai", text, done: true }); setPlanPending(true); convertPlan(); } };
@@ -761,7 +793,7 @@ async function askAgentToMove({ file, name, ordinal, target, position, reason })
   const message = `In ${file}, move the component ${desc(from, name ?? "the dragged one")} ${position} the component ${desc(to, "the target")}. The user dragged it there on the screen (the app could not do it itself: ${reason}). Keep its props and content, make it work in the new place and change nothing else.`;
   push({ kind: "user", text: `Move ${name ?? "the component"} ${position} ${to?.name ?? "the other component"} in ${file}.` });
   setBusy(true); sentModel = $("model").value; setPlanPending(false);
-  window.studio.send(message, sentModel || undefined, { plan: false, economy });
+  window.studio.send(message, sentModel || undefined, { plan: false, economy, effort: effortNow() });
 }
 // a component dragged to another place of its screen while the inspector is on (inspector.js): moved in the file like a move in the structure dialog
 async function moveInScreen({ file, ordinal, target, position, name, targetName }) {
@@ -842,7 +874,7 @@ async function askAgentToEditText({ file, ordinal, old, value, reason }) {
   const e = (await window.studio.jsxInspect(file, [ordinal]).catch(() => null))?.element;
   push({ kind: "user", text: `Change the text “${old}” to “${value}” in ${file}.` });
   setBusy(true); sentModel = $("model").value; setPlanPending(false);
-  window.studio.send(`In ${file}, the component ${e ? `${e.name} (in the JSX: ${e.snippet})` : "the user edited"} shows the text “${old}”. The user changed it on the screen to “${value}” (the app could not do it itself: ${reason}). Change it where it comes from, in every language that has it if it is an LSI, and change nothing else.`, sentModel || undefined, { plan: false, economy });
+  window.studio.send(`In ${file}, the component ${e ? `${e.name} (in the JSX: ${e.snippet})` : "the user edited"} shows the text “${old}”. The user changed it on the screen to “${value}” (the app could not do it itself: ${reason}). Change it where it comes from, in every language that has it if it is an LSI, and change nothing else.`, sentModel || undefined, { plan: false, economy, effort: effortNow() });
 }
 /** Escape in the edit mode: first the marks go, then the mode. */
 function escapeEdit() {
@@ -873,7 +905,7 @@ async function askAgentToDelete({ file, name, ordinal, reason }) {
   const e = (await window.studio.jsxInspect(file, [ordinal]).catch(() => null))?.element;
   push({ kind: "user", text: `Remove ${name ?? "the component"} from ${file}.` });
   setBusy(true); sentModel = $("model").value; setPlanPending(false);
-  window.studio.send(`In ${file}, remove the component ${e ? `${e.name} (in the JSX: ${e.snippet})` : name ?? "the user marked"} from the screen. The user deleted it on the screen (the app could not do it itself: ${reason}). Remove it cleanly, together with code that only it used, and change nothing else.`, sentModel || undefined, { plan: false, economy });
+  window.studio.send(`In ${file}, remove the component ${e ? `${e.name} (in the JSX: ${e.snippet})` : name ?? "the user marked"} from the screen. The user deleted it on the screen (the app could not do it itself: ${reason}). Remove it cleanly, together with code that only it used, and change nothing else.`, sentModel || undefined, { plan: false, economy, effort: effortNow() });
 }
 const inspector = createInspector({ onPick: showPick, onEscape: () => escapeEdit(), onMove: moveInScreen, onDelete: deleteInScreen, onDuplicate: duplicateInScreen, onText: editTextInScreen, onItemMove: moveItemInScreen });
 const canvas = createCanvas({
@@ -1747,7 +1779,7 @@ async function askAgentToAdd({ file, name, ordinal, zone, reason }) {
   const message = [`In ${file}, add the library component ${name} ${where}. It was dropped there from the catalogue, so put it exactly at that place in the JSX and give it sensible props and content (the app could not do it itself: ${reason}). Change nothing else.`, libBlock].filter(Boolean).join("\n\n");
   push({ kind: "user", text: `Add ${name} ${ZONE_TEXT[zone]} ${target?.element?.name ?? "a component"} in ${file}.` });
   setBusy(true); sentModel = $("model").value; setPlanPending(false);
-  window.studio.send(message, sentModel || undefined, { plan: false, economy });
+  window.studio.send(message, sentModel || undefined, { plan: false, economy, effort: effortNow() });
 }
 const catalogDrag = createCatalogDrag({
   canvas,
@@ -1865,7 +1897,7 @@ rules = createRulesPanel({
 // brand guidelines: the manual is stored, the agent distills it into DESIGN_GUIDE.md (an ordinary chat request)
 const brand = createBrandDialog({
   api: window.studio, toast, onChanged: () => refreshBrandFlag(),
-  askAgent: (prompt, label = "Improve the design guide from the brand manual.") => { push({ kind: "user", text: label }); setBusy(true); sentModel = $("model").value; setPlanPending(false); window.studio.send(prompt, sentModel || undefined, { plan: false, economy }); },
+  askAgent: (prompt, label = "Improve the design guide from the brand manual.") => { push({ kind: "user", text: label }); setBusy(true); sentModel = $("model").value; setPlanPending(false); window.studio.send(prompt, sentModel || undefined, { plan: false, economy, effort: effortNow() }); },
 });
 // does the project have a design guide with colours or fonts? Only then the screen menu offers the check
 let brandReady = false;
@@ -1989,7 +2021,7 @@ const variantsDialog = createVariantsDialog({
     if (busy || !ready) return toast(busy ? "Wait until the agent has finished." : NO_AI, { err: true });
     push({ kind: "user", text: `Make ${count} variants of ${file.replace(/\.html$/, "")}: ${variantNames(file, count).join(", ")}.` });
     setBusy(true); sentModel = $("model").value; setPlanPending(false);
-    window.studio.send(buildVariantsPrompt({ file, count, aspect, custom }), sentModel || undefined, { plan: false, economy });
+    window.studio.send(buildVariantsPrompt({ file, count, aspect, custom }), sentModel || undefined, { plan: false, economy, effort: effortNow() });
   },
 });
 $("cmtbtn").onclick = () => COMMENTS && project && comments.open({ screen: canvas.selected() ?? undefined });
@@ -2513,7 +2545,7 @@ const saveAsTemplate = async (file) => {
 const framing = (fs, on) => { for (const f of fs) f?.el.classList.toggle("framing", on); };
 document.addEventListener("uu5mock:new-frame", async () => {
   if (!project) return toast("Open a project first.", { err: true });
-  const r = await openFrameDialog({ api: window.studio, toast, send: (message) => window.studio.send(message, sentModel || undefined, { plan: false, economy }) });
+  const r = await openFrameDialog({ api: window.studio, toast, send: (message) => window.studio.send(message, sentModel || undefined, { plan: false, economy, effort: effortNow() }) });
   if (!r?.saving) return;
   const f = canvas.get(canvas.selected() ?? canvas.files()[0]); // the frame goes onto the screen it was made from
   framing([f], true);
@@ -2525,7 +2557,7 @@ document.addEventListener("uu5mock:edit-frame", async (e) => {
   const { env, label } = e.detail;
   const d = await window.studio.frameGet(env); // the stored link
   if (d?.error) return toast(d.error, { err: true });
-  const r = await openFrameDialog({ api: window.studio, toast, send: (message) => window.studio.send(message, sentModel || undefined, { plan: false, economy }), edit: { env, label: d.label ?? label, url: d.url ?? "", scope: d.scope } });
+  const r = await openFrameDialog({ api: window.studio, toast, send: (message) => window.studio.send(message, sentModel || undefined, { plan: false, economy, effort: effortNow() }), edit: { env, label: d.label ?? label, url: d.url ?? "", scope: d.scope } });
   if (!r?.saving) return;
   const using = canvas.files().map((file) => canvas.get(file)).filter((f) => f?.env === env);
   framing(using, true);
@@ -3128,7 +3160,7 @@ $("form").onsubmit = async (e) => {
   if (window.__plan?.dryRun) { window.__plan.lastSend = { message: extra.length ? `${prompt}\n\n${extra.join("\n")}` : prompt, plan }; setBusy(false); clearChips(); if (chatPick) setInspect(false); return; } // the automated checks read the message instead of starting the agent
   sentModel = $("model").value;
   setPlanPending(plan);
-  window.studio.send(extra.length ? `${prompt}\n\n${extra.join("\n")}` : prompt, sentModel || undefined, { plan, economy });
+  window.studio.send(extra.length ? `${prompt}\n\n${extra.join("\n")}` : prompt, sentModel || undefined, { plan, economy, effort: effortNow() });
   clearChips(); if (chatPick) setInspect(false);
 };
 /** The request to revise the sitemap the annotations are on: their notes, the rules of the map and the map (or the plan) as it is now. */

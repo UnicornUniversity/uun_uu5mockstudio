@@ -3,6 +3,7 @@ import { agentInstructions } from "./claudeService.mjs";
 import { findCodex, codexShell } from "./codexEnv.mjs";
 import { ensureCodexPlugins } from "./codexPlugins.mjs";
 import { codexEvents } from "./providers/events.mjs";
+import { effortFor } from "../renderer/effort.js";
 import { requiredFiles, skillsPrompt, readsSkill, writesScreen, reworkPrompt, optsOutOfUu5, NO_UU5_NOTE } from "./codexSkills.mjs";
 
 /** What Codex is told on top of the common instructions: it has no preview tools and no Claude Code skills of its own. */
@@ -11,8 +12,9 @@ export const CODEX_NOTE = [
 ].join(" ");
 
 /** The `codex exec` command line. A resumed run accepts fewer flags than a fresh one, so the sandbox is set with `-c`, which both accept. */
-export function codexArgs({ sessionId, model, plan = false, economy = false, writable = [], mcpUrl = "", docServers = {}, docTools = {} }) {
+export function codexArgs({ sessionId, model, plan = false, economy = false, effort, writable = [], mcpUrl = "", docServers = {}, docTools = {} }) {
   const toml = (v) => JSON.stringify(v);
+  const level = effortFor({ economy, effort });
   const table = (o) => `{ ${Object.entries(o).map(([k, v]) => `${k} = ${toml(String(v))}`).join(", ")} }`;
   // the Plus4U documents of the project: the MCP proxy with only its reading tools enabled (approved, as approval is "never")
   const docs = Object.entries(docServers).flatMap(([name, s]) => [
@@ -28,7 +30,7 @@ export function codexArgs({ sessionId, model, plan = false, economy = false, wri
     // the preview tools of the app; with approval "never" Codex refuses MCP calls unless the server is set to approve them
     ...(mcpUrl ? ["-c", `mcp_servers.studio-browser.url=${toml(mcpUrl)}`, "-c", `mcp_servers.studio-browser.default_tools_approval_mode=${toml("approve")}`] : []),
     ...docs,
-    ...(economy ? ["-c", `model_reasoning_effort=${toml("low")}`] : []),
+    ...(level ? ["-c", `model_reasoning_effort=${toml(level)}`] : []),
     ...(model ? ["-m", model] : []),
     "-", // the prompt comes on stdin
   ];
@@ -54,8 +56,8 @@ export class CodexService {
   }
 
   /** One `codex exec` run with `text` on stdin. Resolves what the run did: { finished, result (held back, see send), wrote, read, stderr }. */
-  _run(bin, text, { model, plan, economy }) {
-    const args = codexArgs({ sessionId: this.sessionId, model, plan, economy, writable: this.globalRoot ? [this.globalRoot] : [], mcpUrl: this.mcpUrl, docServers: this.docSetup?.servers, docTools: this.docSetup?.readTools });
+  _run(bin, text, { model, plan, economy, effort }) {
+    const args = codexArgs({ sessionId: this.sessionId, model, plan, economy, effort, writable: this.globalRoot ? [this.globalRoot] : [], mcpUrl: this.mcpUrl, docServers: this.docSetup?.servers, docTools: this.docSetup?.readTools });
     const child = spawn(bin, args, { cwd: this.cwd, shell: codexShell(), stdio: ["pipe", "pipe", "pipe"] });
     this.child = child;
     child.stdin.on("error", () => {}); // the process may end before it has read everything
@@ -79,7 +81,7 @@ export class CodexService {
     });
   }
 
-  async send(prompt, model, { plan = false, economy = false } = {}) {
+  async send(prompt, model, { plan = false, economy = false, effort } = {}) {
     this.stopped = false;
     const bin = await findCodex();
     if (!bin) return this.onEvent({ type: "app_error", message: "Codex was not found. Install the Codex CLI or the ChatGPT app, or set STUDIO_CODEX_BIN." });
@@ -88,12 +90,12 @@ export class CodexService {
     this.docSetup = docs; // the MCP servers of the Plus4U documents for both runs
     if (optsOutOfUu5(prompt)) this.noUu5 = true; // the exception holds for the rest of the conversation (the session is resumed)
     const files = this.noUu5 ? [] : requiredFiles({ bricks: templateMeta?.level === "page", shell: !["web", "page"].includes(templateMeta?.level) }), skills = this.noUu5 ? NO_UU5_NOTE : skillsPrompt(files);
-    let run = await this._run(bin, `${instructions}\n${CODEX_NOTE}${skills ? `\n${skills}` : ""}\n\n--- The request of the user ---\n${prompt}`, { model, plan, economy });
+    let run = await this._run(bin, `${instructions}\n${CODEX_NOTE}${skills ? `\n${skills}` : ""}\n\n--- The request of the user ---\n${prompt}`, { model, plan, economy, effort });
     // Codex only "may" use a skill: when it wrote a screen without having read them, it is sent back once.
     if (!this.stopped && run.finished && !plan && files.length && run.wrote && !run.read) {
       this.onEvent({ type: "text_delta", text: "\n\nThe mandatory uu5 and uuGDS skills were not read, so Codex is asked to read them and rework the screen." });
       this.onEvent({ type: "turn", ctx: 0, tools: [] });
-      const first = run.result, again = await this._run(bin, reworkPrompt(files), { model, plan, economy });
+      const first = run.result, again = await this._run(bin, reworkPrompt(files), { model, plan, economy, effort });
       if (again.finished) again.result = { ...again.result, usage: sumUsage(first?.usage, again.result?.usage) };
       run = again.finished ? again : { ...run, stderr: again.stderr };
     }

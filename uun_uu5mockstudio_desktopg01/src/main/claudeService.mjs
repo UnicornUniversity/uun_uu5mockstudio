@@ -11,6 +11,7 @@ import { claudeEvents } from "./providers/events.mjs";
 import { docAgentSetup } from "./docFetcher.mjs";
 import { docToolVerdict } from "./docSources.mjs";
 import { rolePrompt } from "../renderer/role.js";
+import { effortFor } from "../renderer/effort.js";
 import { readSitemap } from "./sitemapFile.mjs";
 import { sitemapOutline } from "../renderer/sitemap.js";
 import { SITEMAP_WRITE_TOOLS } from "./sitemapMcp.mjs";
@@ -153,7 +154,8 @@ export class ClaudeService {
     Object.assign(this, { cwd, urlBase, browserMcp, onEvent, sessionId, repoDir, repoLabel, globalRoot, docs, abort: undefined });
   }
 
-  async send(prompt, model, { plan = false, economy = false } = {}) {
+  async send(prompt, model, { plan = false, economy = false, effort } = {}) {
+    const level = effortFor({ economy, effort });
     let bin; try { bin = requireClaude(); } catch { return this.onEvent({ type: "app_error", message: "Claude Code was not found. Install and sign in to Claude Code (Help), or pick a Codex model." }); } // not installed: the chat reports it, nothing breaks
     this.abort = new AbortController();
     const repoDir = this.repoDir;
@@ -176,7 +178,7 @@ export class ClaudeService {
         includePartialMessages: true,
         resume: this.sessionId,
         model,
-        ...(economy ? { effort: "low" } : {}), // less thinking: output tokens are the dearest
+        ...(level ? { effort: level } : {}), // Eco: less thinking: output tokens are the dearest
         abortController: this.abort,
         systemPrompt: {
           type: "preset",

@@ -1109,13 +1109,13 @@ app.whenReady().then(async () => {
     return { store };
   }));
   // The model select picks the provider too: "codex" or "codex:<model>" runs Codex, everything else Claude.
-  ipcMain.handle("chat:send", guard((_e, { prompt, model, plan, economy }) => {
+  ipcMain.handle("chat:send", guard((_e, { prompt, model, plan, economy, effort }) => {
     const viaCodex = typeof model === "string" && /^codex(:|$)/.test(model), svc = viaCodex ? codex : claude;
     if (!svc) throw new Error("No project is open.");
     svc.runChat = currentChatId;
     imageGen.reset(); // one message of the user = one run: the limit of generated pictures starts again
     svc.role = loadApp().role; // the sentence about who the user is (role.js) goes to the agent with every request
-    return svc.send(prompt, viaCodex ? model.slice(6) || undefined : model, { plan: Boolean(plan), economy: Boolean(economy) });
+    return svc.send(prompt, viaCodex ? model.slice(6) || undefined : model, { plan: Boolean(plan), economy: Boolean(economy), effort });
   }));
   ipcMain.handle("chat:stop", () => stopAgents());
   // The plan limits of the account behind the chosen model (5-hour and weekly windows), for the meter in the chat footer; null = not known.

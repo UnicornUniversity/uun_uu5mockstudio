@@ -61,6 +61,7 @@ A real conversation (one session of an ordinary project) showed where the tokens
 - `ECONOMY` (in `studioPrompt`): batch the changes, no re-reading of what was just written, one reload / check per batch, short answers; "look before you change" reads the file (in parts) or `screen_structure` first and takes a screenshot only for visual questions.
 - `shrinkScreenshot` (`screenshot.mjs`): the screenshot tool returns at most 900 px wide JPEG (quality 72) instead of a 1200 px PNG.
 - **Eco** switch of the message field: `send(prompt, model, { plan, economy })` → `ClaudeService.send` sets `effort: "low"` and appends `ECONOMY_MODE` to the system prompt.
+- **Effort** (`src/renderer/effort.js`, shared with the main process): `listAgents` gives every model its `efforts` and `defaultEffort`, the bars `#effsw` next to the model offer them and every `studio.send` carries `effort: effortNow()`. `effortFor` decides what is sent: Eco is always `low`, an unknown level is not sent. Claude gets `effort`, Codex `-c model_reasoning_effort`.
 - The renderer remembers the context after the last main-loop API call (`contextOf(assistant message)`), stores it as `ctx` in the `usage` entry and shows the bar `#ctxwarn` from `CONTEXT_WARN` (200k) with a button that opens a new chat with a start text.
 
 

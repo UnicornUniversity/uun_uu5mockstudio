@@ -1161,7 +1161,7 @@ body.catalog-dragging{-webkit-user-select:none;user-select:none}
 .modelnow{display:none;color:var(--mute);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px;cursor:default}
 body.simple .modelnow{display:inline}
 #form .row .modelnow{margin-left:auto;padding-left:12px}.dash-row .modelnow{margin-left:6px}
-body.simple #modesw,body.simple #plansw,body.simple #model,body.simple #dash-model,body.simple #dash-mode,body.simple .usage:not(.big){display:none}
+body.simple #modesw,body.simple #plansw,body.simple #model,body.simple #effsw,body.simple #dash-model,body.simple #dash-mode,body.simple .usage:not(.big){display:none}
 .usage-hint{display:none}body.simple .usage-hint{display:inline}
 @media (max-width:560px){#rolebox .rl-cards{grid-template-columns:1fr}}
 
@@ -1974,3 +1974,12 @@ body.docview-on :is(#selbar,#selmenu){display:none!important} /* the bar of the 
 #signinwait .sw-msg{flex:1 1 auto;min-width:0;text-wrap:pretty}
 #signinwait button{flex:none;white-space:nowrap;padding:5px 10px;cursor:pointer}
 #signinwait .spin{flex:none;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:sp 1s linear infinite}
+
+/* effort of the model: bars next to the model, the menu as the menu of the mode; only the name of the model may shrink */
+#effsw{position:relative;display:inline-flex;flex:none}#effsw[hidden]{display:none}
+#effbtn{display:grid;place-items:center;width:24px;height:26px;padding:0;border:0;border-radius:50%;background:none;box-shadow:none;color:var(--mute);cursor:pointer}
+#effbtn:hover:not(:disabled),#effbtn[aria-expanded="true"]{color:var(--fg)}#effbtn:disabled{opacity:.55;cursor:default}
+#effbtn:focus-visible{outline:none;background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.eff-bars{width:16px;height:13px}.eff-bars rect{fill:currentColor;opacity:.28}.eff-bars rect.on{opacity:.75}#effbtn.set .eff-bars rect.on{fill:var(--acc);opacity:1}
+#effmenu{position:absolute;right:-30px;bottom:calc(100% + 6px);z-index:30;width:200px;padding:5px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:0 10px 30px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:2px}#effmenu[hidden]{display:none}
+#form .row #model{padding-left:3px;padding-right:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#form .row #limsw{margin-left:0} /* room for the bars without cutting the name of the model */
