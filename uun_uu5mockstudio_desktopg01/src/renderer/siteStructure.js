@@ -1,5 +1,5 @@
 import { parseLink } from "./docLinks.js";
-import { normalizeSitemap } from "./sitemap.js";
+import { normalizeSitemap, MAX_NODES } from "./sitemap.js";
 
 /**
  * The structure of the pages behind a link, as input of a sitemap: the menu of a uuBookKit book, the pages and links of a uuManagementKit document or
@@ -391,7 +391,7 @@ export function mergeChildren(tree, id, sub) {
  * What is ticked when a structure is first shown: the page itself, the pages of a book or document and the menu; the links of the content, the footer
  * and the sitemap.xml wait for the user. A structure larger than a sitemap can hold (`limit`) starts with its first level only.
  */
-export function defaultChecked(tree, { limit = 200 } = {}) {
+export function defaultChecked(tree, { limit = MAX_NODES } = {}) {
   const pick = (deep) => { const out = []; const walk = (n, d) => { if (!d || !n.group || n.group === "nav" || n.group === "pages") out.push(n.id); if (deep || !d) n.children.forEach((c) => walk(c, d + 1)); }; if (tree) walk(tree, 0); return out; };
   const all = pick(true);
   return all.length > limit ? pick(false) : all;

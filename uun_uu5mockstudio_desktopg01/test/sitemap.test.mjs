@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isLocked, lockedIn, countApproved, commentsOf, takeComments, updateNodes, reviseMessage, normalizeSitemap, extractSitemap, replaceSitemapBlock, serializeSitemap, countPages, countNodes, countSections, getNode, updateNode, addChild, addSibling, removeNode, moveNode, indentNode, outdentNode, fileFor, pathTitles } from "../src/renderer/sitemap.js";
+import { isLocked, lockedIn, countApproved, commentsOf, takeComments, updateNodes, reviseMessage, normalizeSitemap, extractSitemap, replaceSitemapBlock, serializeSitemap, countPages, countNodes, countSections, getNode, updateNode, addChild, addSibling, removeNode, moveNode, indentNode, outdentNode, fileFor, pathTitles, MAX_NODES } from "../src/renderer/sitemap.js";
 
 const sample = () => normalizeSitemap({ root: { title: "Portal", children: [{ title: "Study", type: "group", children: [{ title: "Theses", file: "theses.html" }, { title: "Exams" }] }, { title: "Library", file: "library.html" }, { title: "Moodle", type: "external" }] } });
 
@@ -13,8 +13,8 @@ test("normalize fills ids and types, drops junk and bad file names", () => {
 });
 
 test("normalize limits the size", () => {
-  const wide = { title: "r", children: Array.from({ length: 500 }, (_, i) => ({ title: `p${i}` })) };
-  assert.equal(countNodes(normalizeSitemap(wide)), 200);
+  const wide = { title: "r", children: Array.from({ length: MAX_NODES + 50 }, (_, i) => ({ title: `p${i}` })) };
+  assert.equal(countNodes(normalizeSitemap(wide)), MAX_NODES);
   let deep = { title: "x" }; for (let i = 0; i < 20; i++) deep = { title: "x", children: [deep] };
   let d = 0, n = normalizeSitemap(deep).root; while (n.children.length) { n = n.children[0]; d++; } assert.ok(d <= 8);
 });

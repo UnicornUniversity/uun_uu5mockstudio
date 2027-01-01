@@ -5,7 +5,7 @@ import { normalizeSitemap, serializeSitemap, dropScreen } from "../renderer/site
 /** The sitemap of a project (its pages and how they relate) is one file, <project>/sitemap.json; the one before the last replacement is kept in .studio/sitemap.prev.json. */
 export const SITEMAP_FILE = "sitemap.json";
 const PREV = path.join(".studio", "sitemap.prev.json");
-const MAX_BYTES = 1_000_000;
+const MAX_BYTES = 3_000_000;
 
 const read = async (f) => { try { return normalizeSitemap(JSON.parse(await fs.promises.readFile(f, "utf8"))); } catch { return null; } };
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeSitemap, addRef, detachRef, resolveNode, refsTo, pathOfId, updateNode, removeNode, relocateNode, indentNode, addChild, duplicateNode, getNode, countPages, countSheets, countApproved, countBuilt, linkDiff, searchNodes, sitemapOutline, sitemapSvg, sitemapUu5String, dropScreen, applyLinks } from "../src/renderer/sitemap.js";
+import { normalizeSitemap, addRef, detachRef, resolveNode, refsTo, pathOfId, updateNode, removeNode, relocateNode, indentNode, addChild, duplicateNode, getNode, countPages, countSheets, countApproved, countBuilt, linkDiff, searchNodes, sitemapOutline, sitemapSvg, sitemapUu5String, dropScreen, applyLinks, MAX_NODES } from "../src/renderer/sitemap.js";
 
 // two portals; an external document belongs to portal A and is linked from portal B
 const portals = () => normalizeSitemap({ kind: "portal", root: { id: "r", title: "Portals", children: [
@@ -142,13 +142,13 @@ test("a page that is only at a secondary place moves to its primary place and le
   const again = applyLinks(r.sitemap, { primary: [{ node: "d", under: "vp" }] }); assert.match(again.skipped[0], /it is there already/);
 });
 
-test("links do not count to the 200 pages of a map: a full map keeps every page when links are added", () => {
-  const kids = Array.from({ length: 199 }, (_, i) => ({ id: `p${i}`, title: `P${i}` }));
+test("links do not count to the limit of pages of a map: a full map keeps every page when links are added", () => {
+  const kids = Array.from({ length: MAX_NODES - 1 }, (_, i) => ({ id: `p${i}`, title: `P${i}` }));
   const sm = normalizeSitemap({ root: { id: "r", title: "R", children: [...kids, { id: "l1", ref: "p0", title: "x" }, { id: "l2", ref: "p1", title: "x" }] } });
-  assert.equal(countPages(sm), 200); assert.equal(sm.root.children.length, 201);
+  assert.equal(countPages(sm), MAX_NODES); assert.equal(sm.root.children.length, MAX_NODES + 1);
   const r = applyLinks(sm, { primary: [{ node: "p5", under: "p6" }], add: [{ original: "p7", under: "p8" }] });
   assert.equal(r.done.length, 2);
   const again = normalizeSitemap(JSON.parse(JSON.stringify(r.sitemap)));
-  assert.equal(countPages(again), 200); assert.ok(pathOfId(again, "p198")); // the last page is still there
-  assert.equal(addChild(sm, [0]).sitemap, sm); // but no 201st page
+  assert.equal(countPages(again), MAX_NODES); assert.ok(pathOfId(again, `p${MAX_NODES - 2}`)); // the last page is still there
+  assert.equal(addChild(sm, [0]).sitemap, sm); // but no page over the limit
 });

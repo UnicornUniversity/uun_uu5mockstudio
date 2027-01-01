@@ -1,5 +1,6 @@
 import { parseLink, kindLabel } from "./docLinks.js";
 import { territoryDialog } from "./docCards.js";
+import { MAX_NODES } from "./sitemap.js";
 import { mergeChildren, defaultChecked, pickToSitemap, pickOutline, findNode, idsBelow, countTree } from "./siteStructure.js";
 
 /**
@@ -8,7 +9,7 @@ import { mergeChildren, defaultChecked, pickToSitemap, pickOutline, findNode, id
  * All or some pages are picked; a node whose own links are not read yet is unfolded on demand. The pick becomes the sitemap of the project
  * (`onUse`) or goes to the agent as the input of a sitemap plan (`onAgent`). Nothing is written to the source and no page content is loaded here.
  */
-const MAX_PAGES = 200, MANY = 60, MAX_TREE = 800;
+const MAX_PAGES = MAX_NODES, MANY = 60, MAX_TREE = 800;
 const GROUP = { nav: "menu", pages: "page", content: "link in the content", footer: "footer", sitemap: "sitemap.xml" };
 const HINT = { bookkit: "the menu of the book", mkEcc: "the pages of the document, its navigation and the links of its content", web: "the menu of the site, the links of the page and its sitemap.xml" };
 

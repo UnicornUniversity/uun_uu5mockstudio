@@ -1,7 +1,7 @@
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { readSitemap, writeSitemap } from "./sitemapFile.mjs";
-import { sitemapOutline, applyLinks, applyEdits, normalizeSitemap, countNodes } from "../renderer/sitemap.js";
+import { sitemapOutline, applyLinks, applyEdits, normalizeSitemap, countNodes, MAX_NODES, MAX_LINKS } from "../renderer/sitemap.js";
 
 const text = (t) => ({ content: [{ type: "text", text: t }] });
 /** The tools that change the sitemap: denied in planning mode (claudeService PLAN_DENIED). */
@@ -16,7 +16,7 @@ export function sitemapTools({ projectDir }) {
   const load = async () => { const dir = projectDir?.(); const r = dir ? await readSitemap(dir) : null; return r ? { dir, sm: r.sitemap } : null; };
   /** Saves a changed map (the previous one is kept) and tells the agent what was done and skipped. */
   const save = async (m, r) => {
-    if (r.done.length && countNodes(normalizeSitemap(r.sitemap)) !== countNodes(r.sitemap)) return text("Nothing was changed: the map would be too big to save whole (at most 200 pages and 200 links)."); // never lose a page silently
+    if (r.done.length && countNodes(normalizeSitemap(r.sitemap)) !== countNodes(r.sitemap)) return text(`Nothing was changed: the map would be too big to save whole (at most ${MAX_NODES} pages and ${MAX_LINKS} links).`); // never lose a page silently
     if (r.done.length) await writeSitemap(m.dir, r.sitemap, { backup: true });
     return text([`Done (${r.done.length}):`, ...r.done.map((d) => `- ${d}`), ...(r.skipped.length ? [`Skipped (${r.skipped.length}):`, ...r.skipped.map((d) => `- ${d}`)] : []), r.done.length ? "The map is saved; the user sees it at once and can take the change back." : "Nothing was changed."].join("\n"));
   };

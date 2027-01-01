@@ -49,7 +49,9 @@ export function typeLabels(kind = "web") {
 export const typeShort = (kind, t) => (({ page: kind === "portal" ? "Portal" : "Page", sheet: "Sheet", section: "Section", group: "Group", external: "Link" })[t] ?? t);
 /** The types the map offers: a map of a web site has no sheets (unless it has one already). */
 export const typesFor = (sm) => (kindOf(sm) === "portal" || countType(sm, (t) => t === "sheet") ? NODE_TYPES : NODE_TYPES.filter((t) => t !== "sheet"));
-const MAX_NODES = 200, MAX_LINKS = 200, MAX_DEPTH = 8, FILE = /^[A-Za-z0-9][\w.-]*\.html$/;
+/** The most pages a map can have; the links (one page shown at more places) have a limit of their own. */
+export const MAX_NODES = 500, MAX_LINKS = 500;
+const MAX_DEPTH = 8, FILE = /^[A-Za-z0-9][\w.-]*\.html$/;
 /** Old review comments of a page (from before annotations) were kept in its one `comment` field, apart by this mark; they are only read to become annotations. */
 const CM_SEP = " ¦ ";
 const splitComments = (c) => String(c ?? "").split(CM_SEP).map((t) => t.trim()).filter(Boolean);
