@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { candidatePaths } from "../src/main/claudeEnv.mjs";
+import { candidatePaths, newestClaude } from "../src/main/claudeEnv.mjs";
 
 test("Claude candidate paths: macOS/Linux", () => {
   const c = candidatePaths({ platform: "darwin", home: "/Users/a", env: {} });
@@ -33,4 +33,20 @@ test("the app opens its window even when the projects folder is closed to it, an
   assert.match(src, /try \{ await projects\.migrateLegacy\(legacyDir\); await projects\.flattenAll\(\); \} catch \(e\) \{ if \(isAccessDenied\(e\)\) blocked \?\?= e;/);
   assert.match(src, /if \(blocked\) win\.webContents\.once\("did-finish-load", \(\) => askForFolderAccess\(\)\);/);
   assert.match(src, /\}\)\.catch\(\(e\) => \{ \/\/ a failure while starting must not leave the app running without a window/);
+});
+
+test("of several installed Claude Codes the newest is used, whatever its place on the PATH", async () => {
+  const of = (versions) => (bin) => Promise.resolve(versions[bin] ?? null);
+  assert.equal(await newestClaude(["/brew/claude", "/home/claude"], of({ "/brew/claude": "2.1.311", "/home/claude": "2.1.333" })), "/home/claude");
+  assert.equal(await newestClaude(["/a", "/b"], of({ "/a": "2.1.99", "/b": "2.1.100" })), "/b", "compared as numbers");
+  assert.equal(await newestClaude(["/a", "/b"], of({ "/a": "2.1.5", "/b": "2.1.5" })), "/a", "the same version: the first found, i.e. the one of the shell");
+  assert.equal(await newestClaude(["/broken", "/b"], of({ "/b": "2.1.5" })), "/b", "one that does not start is passed over");
+  assert.equal(await newestClaude(["/broken"], of({})), "/broken", "the only one stays, so that its error is shown");
+  assert.equal(await newestClaude([], of({})), undefined);
+});
+
+test("on Windows an npm shim is used only when there is no real executable", async () => {
+  const shim = "C:\\npm\\claude.cmd", exe = "C:\\bin\\claude.exe", v = { [shim]: "2.1.400", [exe]: "2.1.300" };
+  assert.equal(await newestClaude([shim, exe], async (b) => v[b], "win32"), exe);
+  assert.equal(await newestClaude([shim], async (b) => v[b], "win32"), shim);
 });

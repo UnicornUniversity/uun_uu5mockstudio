@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { loadPrerequisites, marketplaceGroups, pluginStates, installPlan, classifyInstallError } from "./prerequisites.mjs";
+import { loadPrerequisites, marketplaceGroups, pluginStates, installPlan, classifyInstallError, compareVersions } from "./prerequisites.mjs";
 import { findUpdates } from "./pluginUpdates.mjs";
 
 const run = promisify(execFile);
@@ -24,22 +24,36 @@ export function candidatePaths({ platform = process.platform, home = os.homedir(
   return [j(home, ".claude/local/claude"), j(home, ".local/bin/claude"), j(home, ".npm-global/bin/claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude", "/usr/bin/claude"];
 }
 
-const isShim = (bin) => process.platform === "win32" && /\.(cmd|bat)$/i.test(bin); // cannot be exec'd without a shell on Windows
+const isShim = (bin, platform = process.platform) => platform === "win32" && /\.(cmd|bat)$/i.test(bin); // cannot be exec'd without a shell on Windows
 
-/** GUI apps do not inherit the shell PATH, so ask the OS / a login shell first, then probe common locations. */
+/** The version of a Claude Code executable ("2.1.358"); null when it does not start. */
+async function versionOf(bin) {
+  try { return /\d+(\.\d+)+(-[\w.]+)?/.exec((await run(bin, ["--version"], { timeout: 8000, shell: isShim(bin) })).stdout)?.[0] ?? null; } catch { return null; }
+}
+
+/**
+ * The newest of the installed Claude Codes: each offers only the models it knows, so an old one (e.g. from Homebrew) would hide the new
+ * models. The same version: the first found. One that does not start is used only when no other does (its error is then shown).
+ */
+export async function newestClaude(bins, version = versionOf, platform = process.platform) {
+  if (bins.length < 2) return bins[0];
+  const all = (await Promise.all(bins.map(async (bin) => ({ bin, v: await version(bin) })))).filter((x) => x.v);
+  const real = all.filter((x) => !isShim(x.bin, platform));
+  return (real.length ? real : all).reduce((best, x) => (best && compareVersions(x.v, best.v) <= 0 ? best : x), null)?.bin ?? bins.find((b) => !isShim(b, platform)) ?? bins[0];
+}
+
+/** GUI apps do not inherit the shell PATH, so ask the OS / a login shell, add the common locations and take the newest version found. */
 export async function findClaude({ refresh = false } = {}) {
   if (process.env.STUDIO_CLAUDE_BIN) return (cached = existsSync(process.env.STUDIO_CLAUDE_BIN) ? process.env.STUDIO_CLAUDE_BIN : undefined);
   if (cached && !refresh && existsSync(cached)) return cached;
-  cached = undefined;
+  let found = [];
   try {
     const lines = process.platform === "win32"
       ? (await run("where", ["claude"], { timeout: 8000 })).stdout
       : (await run(process.env.SHELL || "/bin/zsh", ["-lc", "command -v claude"], { timeout: 8000 })).stdout;
-    const found = lines.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && existsSync(l));
-    const p = found.find((l) => !isShim(l)) ?? found[0];
-    if (p) return (cached = p);
-  } catch {}
-  return (cached = candidatePaths().find(existsSync));
+    found = lines.split(/\r?\n/).map((l) => l.trim());
+  } catch { /* not on the PATH */ }
+  return (cached = await newestClaude([...new Set([...found, ...candidatePaths()])].filter((l) => l && existsSync(l))));
 }
 
 /**
